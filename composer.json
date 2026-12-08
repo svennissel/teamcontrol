@@ -27,6 +27,10 @@
             "Tests\\": "tests/"
         }
     },
+    "scripts": {
+        "test": "phpunit",
+        "analyse": "phpstan analyse --memory-limit=1G"
+    },
     "authors": [
         {
             "name": "snissel"

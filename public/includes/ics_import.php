@@ -125,8 +125,7 @@ function detectOwnTeamNameFromEvents(array $events): string {
         return '';
     }
 
-    $ownTeamNormalized = array_key_first($candidateTeams);
-    return $ownTeamNormalized !== null ? ($originalNames[$ownTeamNormalized] ?? '') : '';
+    return $originalNames[array_key_first($candidateTeams)] ?? '';
 }
 
 function normalizeIcsEventToMatch(array $event, string $ownTeamName = ''): ?array {

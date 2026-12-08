@@ -126,16 +126,27 @@ INSERT INTO team_players (team_id, player_id, isMatchPlayer) VALUES (3, 5, true)
 INSERT INTO players (id, name, hash, is_club_admin) VALUES (6, 'Spieler Mit Anderem Team', 'playerHashAnderesTeam', FALSE);
 INSERT INTO team_players (team_id, player_id, isMatchPlayer) VALUES (4, 6, true);
 
--- Training für vote_visibility.spec.ts (Datum weit in der Zukunft)
-INSERT INTO trainings (id, training_date, training_time) VALUES (1, '2027-01-01', '18:18');
+-- Training für vote_visibility.spec.ts (60 Tage in der Zukunft, relativ zum Testlauf)
+INSERT INTO trainings (id, training_date, training_time) VALUES (1, DATE_ADD(CURDATE(), INTERVAL 60 DAY), '18:18');
 INSERT INTO training_teams (training_id, team_id) VALUES (1, 3);
 
 -- Spiel für vote_visibility.spec.ts
-INSERT INTO matches (id, team_id, match_date, start_time, opponent, is_home_game) VALUES (1, 3, '2027-01-01', '19:19', 'Test Gegner', FALSE);
+INSERT INTO matches (id, team_id, match_date, start_time, opponent, is_home_game) VALUES (1, 3, DATE_ADD(CURDATE(), INTERVAL 60 DAY), '19:19', 'Test Gegner', FALSE);
 
 -- Trainings für trainings_filter.spec.ts
-INSERT INTO trainings (id, training_date, training_time) VALUES (2, '2027-01-02', '10:00');
+INSERT INTO trainings (id, training_date, training_time) VALUES (2, DATE_ADD(CURDATE(), INTERVAL 61 DAY), '10:00');
 INSERT INTO training_teams (training_id, team_id) VALUES (2, 5);
 
-INSERT INTO trainings (id, training_date, training_time) VALUES (3, '2027-01-02', '11:00');
+INSERT INTO trainings (id, training_date, training_time) VALUES (3, DATE_ADD(CURDATE(), INTERVAL 61 DAY), '11:00');
 INSERT INTO training_teams (training_id, team_id) VALUES (3, 6);
+
+-- Mannschafts-Link für register_team.spec.ts (Spieler 8 ist in keiner Mannschaft; Namen beginnen mit „Spieler“, damit player_search.spec.ts den Admin zuerst findet)
+INSERT INTO teams (id, name, hash) VALUES (7, 'Anmelde Team', 'teamHashAnmeldung');
+INSERT INTO players (id, name, hash, is_club_admin) VALUES (7, 'Spieler Anmeldung', 'playerHashAnmeldung', FALSE);
+INSERT INTO team_players (team_id, player_id, isMatchPlayer) VALUES (7, 7, true);
+INSERT INTO team_players (team_id, player_id, isMatchPlayer) VALUES (7, 1, true);
+INSERT INTO players (id, name, hash, is_club_admin) VALUES (8, 'Spieler Vereinslos', 'playerHashVereinslos', FALSE);
+
+-- Abmelden für logout.spec.ts (eigener Spieler, damit andere Tests ihre Sitzung behalten)
+INSERT INTO players (id, name, hash, is_club_admin) VALUES (9, 'Spieler Abmelden', 'playerHashAbmelden', FALSE);
+INSERT INTO team_players (team_id, player_id, isMatchPlayer) VALUES (7, 9, true);

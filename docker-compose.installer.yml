@@ -1,0 +1,14 @@
+# Umgebung für den Installer-Test (./dev.sh e2e-browser installer), zusätzlich zu docker-compose.yml:
+# Apache und PHP liefern eine Kopie von public/ ohne config.php aus (var/installer/public, legt dev.sh an),
+# die Datenbank startet leer (ohne tests/e2e/seed.sql).
+services:
+  mariadb-e2e:
+    volumes: !reset []
+
+  php-e2e:
+    volumes:
+      - ./var/installer/public:/var/www/html/public
+
+  apache-e2e:
+    volumes:
+      - ./var/installer/public:/var/www/html/public

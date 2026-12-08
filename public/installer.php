@@ -23,7 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         // Datenbankverbindung testen
         try {
-            $dsn = 'mysql:host=localhost;dbname=' . $database . ';charset=utf8mb4';
+            $dsn = 'mysql:host=' . $databaseHost . ';dbname=' . $database . ';charset=utf8mb4';
             $pdo = new PDO($dsn, $databaseUser, $databasePassword, [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_EMULATE_PREPARES => true

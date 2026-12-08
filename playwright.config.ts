@@ -10,7 +10,10 @@ export default defineConfig({
   reporter: [['html', { open: 'never' }]],
   timeout: 10000,
   use: {
-    baseURL: 'http://localhost/',
+    // ./dev.sh e2e setzt E2E_BASE_URL (Apache des E2E-Stacks), sonst die lokale Entwicklungsumgebung
+    baseURL: process.env.E2E_BASE_URL ?? 'https://localhost:8444/',
+    // Die Browser im Container kennen die lokale CA (mkcert) nicht
+    ignoreHTTPSErrors: true,
     trace: 'on-first-retry',
     locale: 'de-DE',
     timezoneId: 'Europe/Berlin',
@@ -20,7 +23,15 @@ export default defineConfig({
       size: { width: 1600, height: 900 }
     }
   },
+  // Der Installer-Test braucht eine eigene Umgebung ohne config.php (./dev.sh e2e-browser installer)
+  testIgnore: '**/installer/**',
   projects: [
+    {
+      name: 'installer',
+      testIgnore: [],
+      testMatch: '**/installer/*.spec.ts',
+      use: { ...devices['Desktop Chrome'] },
+    },
     {
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },

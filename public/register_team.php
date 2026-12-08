@@ -110,7 +110,7 @@ $selectablePlayers = array_filter($teamPlayers, function($p) {
             <div class="success register-success">
                 Sie wurden der Mannschaft erfolgreich hinzugefügt bzw. sind bereits Mitglied.
             </div>
-            <a href="games.php?hash=<?php echo htmlspecialchars($loggedInPlayer ? $loggedInPlayer['hash'] : ''); ?>" class="btn-add register-link-btn">Zu den Spielen</a>
+            <a href="games.php?hash=<?php echo htmlspecialchars($loggedInPlayer['hash']); ?>" class="btn-add register-link-btn">Zu den Spielen</a>
         <?php else: ?>
             <?php if (!empty($selectablePlayers)): ?>
                 <p>Wählen Sie einen bestehenden Spieler aus der Mannschaft:</p>

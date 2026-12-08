@@ -50,3 +50,9 @@ Die Ersteinrichtung erfolgt komfortabel über den Browser. Beim ersten Aufruf st
 - **PHPUnit** für Unit-Tests
 - **PHPStan** für statische Code-Analyse
 - **Playwright** für End-to-End-Tests
+- **Docker** für die Entwicklungsumgebung
+
+## Entwicklung
+
+Lokal wird nur Docker benötigt: `./dev.sh setup` richtet alles ein, `./dev.sh help` zeigt alle Aktionen.
+Details in [ENTWICKLUNG.md](ENTWICKLUNG.md), die technische und fachliche Dokumentation unter [docs/](docs/README.md).

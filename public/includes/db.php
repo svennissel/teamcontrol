@@ -3,13 +3,6 @@ require_once __DIR__ . '/../config.php';
 
 $host = DATABASE_HOST;
 $db = DATABASE;
-$dbOverrideFile = __DIR__ . '/../../.tc_database';
-if (file_exists($dbOverrideFile)) {
-    $dbOverride = trim(file_get_contents($dbOverrideFile));
-    if ($dbOverride !== '') {
-        $db = $dbOverride;
-    }
-}
 $charset = 'utf8mb4';
 
 $dsn = "mysql:host=$host;dbname=$db;charset=$charset";

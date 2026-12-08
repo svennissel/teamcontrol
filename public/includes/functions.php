@@ -645,7 +645,6 @@ function getLoggedInPlayer() {
         setcookie('hash', $player['hash'], [
             "expires" => time() + COOKIE_LIFETIME,
             "path" => '/',
-            "domain" => $_SERVER['SERVER_NAME'],
             "secure" => isSecureServer(),
             "httponly" => true,
             "samesite" => "Strict"
@@ -653,7 +652,6 @@ function getLoggedInPlayer() {
         setcookie('hash_lastupdate', (string)time(), [
             "expires" => time() + COOKIE_LIFETIME,
             "path" => '/',
-            "domain" => $_SERVER['SERVER_NAME'],
             "secure" => isSecureServer(),
             "httponly" => true,
             "samesite" => "Strict"

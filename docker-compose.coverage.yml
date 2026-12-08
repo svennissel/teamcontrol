@@ -1,0 +1,8 @@
+# Testabdeckung der E2E-Tests (./dev.sh coverage), zusätzlich zu docker-compose.yml:
+# PHP misst jeden Request (Xdebug im Modus coverage, docker/coverage/prepend.php → var/coverage/php-e2e/).
+services:
+  php-e2e:
+    environment:
+      XDEBUG_MODE: coverage
+    volumes:
+      - ./docker/coverage/coverage.ini:/usr/local/etc/php/conf.d/zz-coverage.ini:ro

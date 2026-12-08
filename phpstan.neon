@@ -5,6 +5,10 @@ parameters:
     excludePaths:
         - vendor
         - node_modules
+        # Lokal erzeugt (Installer bzw. ./dev.sh), die Konstanten kommen aus der Vorlage
+        - public/config.php
+    scanFiles:
+        - public/config-template.php
     ignoreErrors:
         -
             message: '#Variable \$title on left side of \?\? is never defined\.#'

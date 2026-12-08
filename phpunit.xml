@@ -9,8 +9,13 @@
         </testsuite>
     </testsuites>
     <source>
+        <!-- Gleiche Auswahl wie docker/coverage/files.php (Testabdeckung, ./dev.sh coverage) -->
         <include>
-            <directory suffix=".php">public/includes</directory>
+            <directory suffix=".php">public</directory>
         </include>
+        <exclude>
+            <file>public/config.php</file>
+            <file>public/config-template.php</file>
+        </exclude>
     </source>
 </phpunit>

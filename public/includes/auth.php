@@ -79,7 +79,6 @@ function loginByHash($hash) : bool {
         setcookie('hash', $player['hash'], [
             "expires" => time() + COOKIE_LIFETIME,
             "path" => '/',
-            "domain" => $_SERVER['SERVER_NAME'],
             "secure" => isSecureServer(),
             "httponly" => true,
             "samesite" => "Strict"

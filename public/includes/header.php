@@ -12,7 +12,6 @@ function printHeader($player, $playerTeams, $current_page) {
     setcookie('last_tab', $current_page, [
             'expires' => time() + COOKIE_LIFETIME,
             'path' => '/',
-            "domain" => $_SERVER['SERVER_NAME'],
             "secure" => isSecureServer(),
             "httponly" => true,
             "samesite" => "Strict"

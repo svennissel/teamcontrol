@@ -35,5 +35,7 @@ info.php
 sync.sh
 /public/test.html
 
-# Test DB override
-.tc_database
+# Docker / dev.sh
+/.env
+/var/
+/docker/certs/*.pem
