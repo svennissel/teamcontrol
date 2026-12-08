@@ -145,6 +145,19 @@ Fragt nach der Version (Vorschlag: aktuelle aus `public/includes/footer.php`), t
 entpacken, DocumentRoot auf den entpackten Ordner setzen; ohne `config.php` startet der Installer. Bei einem Update
 `config.php` und `uploads/` auf dem Server behalten.
 
+### Auf hb02.de veröffentlichen
+
+```bash
+./dev.sh publish
+```
+
+Fragt, ob eine neue Versionsnummer vergeben werden soll (Vorschlag: Patch-Version + 1, wird im Footer eingetragen),
+und kopiert dann den Inhalt von `public/` per `rsync` über SSH nach `hb02@hb02.de:/var/www/vhosts/hb02.de/httpdocs/`.
+`config.php` und `uploads/` werden nicht übertragen, die Dateien auf dem Server bleiben also erhalten. Dateien, die
+lokal gelöscht wurden, bleiben auf dem Server liegen und müssen dort von Hand entfernt werden. Voraussetzung: `rsync`
+lokal und auf dem Server sowie ein SSH-Zugang (am besten per Schlüssel). Ein anderes Ziel lässt sich in `.env` über
+`PUBLISH_HOST` und `PUBLISH_PATH` einstellen.
+
 ## Font Awesome
 
 `public/css/fontawesome.min.css` enthält nur die genutzten Icons, die Schriften in `public/css/webfonts/` sind auf

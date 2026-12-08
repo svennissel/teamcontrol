@@ -29,4 +29,5 @@ Offenes: [docs/umsetzungsstand.md](./docs/umsetzungsstand.md)
 - `public/config.php` ist lokal erzeugt (Installer bzw. `./dev.sh config`) und nicht in Git.
 - Es gibt keine Migrationen: `schema.sql` beschreibt den Stand einer Neuinstallation. Ändert sich das Schema, muss
   der Weg für bestehende Installationen mit dem Benutzer abgestimmt werden.
-- Produktivserver und Releases: nur `./dev.sh release` erzeugt das Zip, das Hochladen macht der Benutzer selbst.
+- Produktivserver und Releases: nur `./dev.sh release` erzeugt das Zip, das Hochladen macht der Benutzer selbst
+  (auch `./dev.sh publish` startet nur der Benutzer).

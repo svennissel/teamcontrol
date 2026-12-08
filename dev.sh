@@ -453,25 +453,65 @@ act_check() {
 act_check_all() { act_check "${E2E_ALL[@]}"; }
 
 # --- Aktionen: Release & Pflege --------------------------------------------
+# Die Versionsnummer steht im Footer (public/includes/footer.php)
+FOOTER=public/includes/footer.php
+current_version() { grep -oE 'Version [0-9]+\.[0-9]+\.[0-9]+' "$FOOTER" | head -1 | cut -d' ' -f2; }
+set_version() { # set_version <x.y.z>
+    [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { err "Version im Format x.y.z angeben."; return 1; }
+    sed -i "s/Version [0-9]\+\.[0-9]\+\.[0-9]\+/Version $1/" "$FOOTER"
+    ok "Version in $FOOTER: $1"
+}
+# Warnt vor nicht committeten Änderungen; Rückgabe 1, wenn der Entwickler abbricht
+confirm_clean_tree() { # confirm_clean_tree <Ziel, z. B. "ins Release">
+    [[ -z $(git status --porcelain 2>/dev/null) ]] && return 0
+    warn "Es gibt nicht committete Änderungen – sie kommen mit $1."
+    confirm "Trotzdem fortfahren?"
+}
+
 # Erstellt teamcontrol_<version>.zip aus public/ (ohne config.php und Uploads) und trägt die Version in
 # public/includes/footer.php ein. Installation auf dem Webserver: siehe ENTWICKLUNG.md, „Release“.
 act_release() {
-    local footer=public/includes/footer.php current version file
-    current=$(grep -oE 'Version [0-9]+\.[0-9]+\.[0-9]+' "$footer" | head -1 | cut -d' ' -f2)
+    local current version file
+    current=$(current_version)
     info "Aktuelle Version: ${current:-unbekannt}"
     ask "Version des Releases" version "$current"
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { err "Version im Format x.y.z angeben."; return 1; }
-    if [[ -n $(git status --porcelain 2>/dev/null) ]]; then
-        warn "Es gibt nicht committete Änderungen – sie kommen mit ins Release."
-        confirm "Trotzdem fortfahren?" || return 0
-    fi
-    sed -i "s/Version [0-9]\+\.[0-9]\+\.[0-9]\+/Version $version/" "$footer"
-    ok "Version in $footer: $version"
+    confirm_clean_tree "ins Release" || return 0
+    set_version "$version" || return 1
     file="teamcontrol_${version}.zip"
     rm -f "$file"
     php_exec sh -c "cd public && zip -qr ../$file . -x config.php -x config.php.bak -x 'uploads/*' -x '*.DS_Store'" \
         || return 1
     ok "Release erstellt: $file"
+}
+
+# Veröffentlicht public/ per rsync über SSH auf hb02.de. Fragt vorher, ob eine neue Versionsnummer vergeben werden
+# soll. config.php und uploads/ auf dem Server bleiben unangetastet; auf dem Server gelöschte Dateien werden nicht
+# entfernt (im Webverzeichnis können weitere Dateien liegen). Ziel änderbar über PUBLISH_HOST/PUBLISH_PATH in .env.
+PUBLISH_HOST=$(env_value PUBLISH_HOST hb02@hb02.de)
+PUBLISH_PATH=$(env_value PUBLISH_PATH /var/www/vhosts/hb02.de/httpdocs/)
+act_publish() {
+    local current version major minor patch
+    current=$(current_version)
+    info "Aktuelle Version: ${current:-unbekannt}"
+    if confirm "Neue Versionsnummer vergeben?"; then
+        version=
+        if [[ -n $current ]]; then
+            IFS=. read -r major minor patch <<<"$current"
+            version="$major.$minor.$((patch + 1))"
+        fi
+        ask "Neue Version" version "$version"
+        set_version "$version" || return 1
+    else
+        version=$current
+    fi
+    confirm_clean_tree "auf den Server" || return 0
+    command -v rsync >/dev/null 2>&1 || { err "rsync wird benötigt (z. B. apt install rsync)."; return 1; }
+    confirm "Version ${version:-unbekannt} nach $PUBLISH_HOST:$PUBLISH_PATH kopieren?" || return 0
+    run rsync -rltz --itemize-changes --chmod=D755,F644 \
+        --exclude=/config.php --exclude=/config.php.bak --exclude=/uploads/ --exclude=.DS_Store \
+        public/ "$PUBLISH_HOST:${PUBLISH_PATH%/}/" || return 1
+    ok "Version ${version:-unbekannt} auf $PUBLISH_HOST veröffentlicht."
 }
 
 # Font Awesome verkleinern: nur die in public/css/fontawesome.min.css genutzten Zeichen
@@ -540,6 +580,7 @@ MENU=(
     "coverage|Testabdeckung PHPUnit + E2E (≥ 80 % je Datei) → var/coverage/html/|act_coverage"
     "#Release & Pflege"
     "release|Release-Zip erstellen (teamcontrol_<version>.zip)|act_release"
+    "publish|Auf hb02.de veröffentlichen (rsync über SSH)|act_publish"
     "fontawesome|Font-Awesome-Schriften neu verkleinern|act_fontawesome"
 )
 

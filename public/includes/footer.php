@@ -794,7 +794,7 @@
     </script>
     <footer style="text-align:center;padding:1rem;color:#aaa;font-size:0.75rem;">
         <a href="help/" style="color:#aaa;text-decoration:none;" title="Hilfe"><i class="fa-solid fa-circle-question"></i> Hilfe</a>
-        &middot; Version 1.0.8
+        &middot; Version 1.0.9
     </footer>
 </body>
 </html>

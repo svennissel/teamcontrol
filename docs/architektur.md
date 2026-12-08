@@ -81,4 +81,4 @@ In Docker erzeugt `./dev.sh` eine Variante, die den Datenbankzugang aus Umgebung
 
 Produktiv: Apache mit PHP ≥ 8.5 (pdo_mysql, gd, openssl) und MySQL/MariaDB. Das Release-Zip
 (`./dev.sh release`) enthält den Inhalt von `public/` ohne `config.php` und Uploads; beim ersten Aufruf startet der
-Installer.
+Installer. `./dev.sh publish` kopiert `public/` (ebenfalls ohne `config.php` und Uploads) per rsync auf hb02.de.
