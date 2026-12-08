@@ -293,11 +293,13 @@ e2e_project() {
 }
 
 # e2e_run <browser…> [-- playwright-argumente…]
-# Jeder Browser läuft in einer eigenen Umgebung (Compose-Projekt teamcontrol-e2e-<browser>: MariaDB im Speicher
-# mit tests/e2e/seed.sql, PHP, Apache), die danach entfernt wird. Mehrere Browser laufen gleichzeitig,
-# ihre Ausgabe steht dann in var/e2e/<browser>.log. Berichte: playwright-report/<browser>/.
+# Jeder Browser wird in E2E_SHARDS Teile aufgeteilt (Standard 2, gemessen am schnellsten; werden einzelne Specs
+# angegeben, nur 1). Jeder Teil läuft in einer eigenen Umgebung (Compose-Projekt teamcontrol-e2e-<browser>[-<teil>]:
+# MariaDB im Speicher mit tests/e2e/seed.sql, PHP, Apache), die danach entfernt wird – die Teile beeinflussen sich
+# also nicht. Alle Teile laufen gleichzeitig, ihre Ausgabe steht in var/e2e/<id>.log; läuft nur ein Teil, erscheint
+# sie direkt. Berichte: playwright-report/<id>/, Screenshots/Traces: test-results/<id>/.
 e2e_run() {
-    local -a browsers=() extra=() failed=() pids=()
+    local -a browsers=() extra=() failed=() pids=() ids=()
     while (($#)); do
         if [[ $1 == -- ]]; then shift; extra=("$@"); break; fi
         browsers+=("$1"); shift
@@ -310,49 +312,68 @@ e2e_run() {
     # Gemeinsames PHP-Image einmal bauen, sonst bauen es die parallelen Projekte gleichzeitig
     run "${DC[@]}" build --quiet php || return 1
 
-    e2e_one() { # e2e_one <browser>
-        local -a files=("${E2E_FILES[@]}")
-        local rc
-        if [[ $1 == installer ]]; then
+    local shards=${E2E_SHARDS:-2} arg
+    for arg in "${extra[@]}"; do [[ $arg == -* ]] || shards=1; done   # einzelne Specs: nicht aufteilen
+
+    e2e_one() { # e2e_one <browser> <id> <teil> <teile>
+        local browser=$1 id=$2 shard=$3 count=$4 rc
+        local -a files=("${E2E_FILES[@]}") shard_args=()
+        ((count > 1)) && shard_args=(--shard="$shard/$count" --pass-with-no-tests)
+        if [[ $browser == installer ]]; then
             # Kopie von public/ ohne config.php, in die der Installer (PHP als www-data) schreiben darf
             rm -rf var/installer && mkdir -p var/installer && cp -a public var/installer/ || return 1
             rm -f var/installer/public/config.php && chmod -R a+rwX var/installer/public
             ((${#files[@]})) || files=(-f docker-compose.yml)
             files+=(-f docker-compose.installer.yml)
         fi
-        local -a project=(docker compose "${files[@]}" -p "teamcontrol-e2e-$1" --profile e2e)
+        local -a project=(docker compose "${files[@]}" -p "teamcontrol-e2e-$id" --profile e2e)
         "${project[@]}" run --rm \
-            -e PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$1" e2e \
-            npx playwright test --project="$(e2e_project "$1")" --output="test-results/$1" \
-            --reporter=list,html "${extra[@]}"
+            -e PLAYWRIGHT_HTML_OUTPUT_DIR="playwright-report/$id" e2e \
+            npx playwright test --project="$(e2e_project "$browser")" --output="test-results/$id" \
+            --reporter=list,html "${shard_args[@]}" "${extra[@]}"
         rc=$?
         "${project[@]}" down --remove-orphans >/dev/null 2>&1
         return $rc
     }
 
-    if ((${#browsers[@]} == 1)); then
+    # Aufträge: <browser> <id> <teil> <teile>; der Installer-Test (4 aufeinander aufbauende Tests) wird nicht geteilt
+    local -a jobs=()
+    local n count
+    for b in "${browsers[@]}"; do
+        count=$shards
+        [[ $b == installer ]] && count=1
+        for ((n = 1; n <= count; n++)); do
+            if ((count == 1)); then jobs+=("$b $b 1 1"); else jobs+=("$b $b-$n $n $count"); fi
+        done
+    done
+
+    if ((${#jobs[@]} == 1)); then
         info "E2E-Tests in ${browsers[0]}"
-        e2e_one "${browsers[0]}" || { err "Bericht: playwright-report/${browsers[0]}/index.html"; return 1; }
+        # shellcheck disable=SC2086
+        e2e_one ${jobs[0]} || { err "Bericht: playwright-report/${browsers[0]}/index.html"; return 1; }
         return 0
     fi
 
     mkdir -p var/e2e
-    for b in "${browsers[@]}"; do
-        e2e_one "$b" >"var/e2e/$b.log" 2>&1 &
-        pids+=($!)
+    rm -f var/e2e/*.log
+    local job id
+    for job in "${jobs[@]}"; do
+        read -r b id n count <<<"$job"
+        e2e_one "$b" "$id" "$n" "$count" >"var/e2e/$id.log" 2>&1 &
+        pids+=($!); ids+=("$id")
     done
-    info "E2E-Tests in ${browsers[*]} gleichzeitig (Ausgabe in var/e2e/) …"
+    info "E2E-Tests in ${browsers[*]}: ${#jobs[@]} Umgebungen gleichzeitig (Ausgabe in var/e2e/) …"
     local i rc summary
-    for i in "${!browsers[@]}"; do
-        b=${browsers[$i]}
+    for i in "${!ids[@]}"; do
+        id=${ids[$i]}
         rc=0; wait "${pids[$i]}" || rc=$?
-        summary=$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' "var/e2e/$b.log" | xargs)
+        summary=$(grep -E '^ +[0-9]+ (passed|failed|flaky|skipped|did not run)' "var/e2e/$id.log" | xargs)
         if ((rc == 0)); then
-            ok "$b: ${summary:-ohne Ergebnis}"
+            ok "$id: ${summary:-ohne Ergebnis}"
         else
-            err "$b: ${summary:-Exit $rc} – var/e2e/$b.log, playwright-report/$b/index.html"
-            grep -E '✘|^ +[0-9]+\) ' "var/e2e/$b.log" | sed 's/^/    /' >&2
-            failed+=("$b")
+            err "$id: ${summary:-Exit $rc} – var/e2e/$id.log, playwright-report/$id/index.html"
+            grep -E '✘|^ +[0-9]+\) ' "var/e2e/$id.log" | sed 's/^/    /' >&2
+            failed+=("$id")
         fi
     done
     ((${#failed[@]} == 0))

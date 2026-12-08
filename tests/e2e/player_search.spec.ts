@@ -1,11 +1,29 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
+
+/**
+ * Spielersuche (players.php): filtert die Karten 500 ms nach der letzten Eingabe (Debounce).
+ * Die Uhr der Seite wird angehalten und gezielt vorgespult (page.clock), statt real zu warten.
+ */
+const DEBOUNCE_MS = 500;
 
 test.describe('Spieler-Suche Tests', () => {
   const adminHash = 'testHash';
+  const cards = (page: Page) => page.locator('#players .events .event-card');
+  const visibleCards = (page: Page) => page.locator('#players .events .event-card:visible');
+  const card = (page: Page, name: string) => page.locator('#players .events .event-card', { hasText: name });
+
+  /** Suchbegriff eingeben und die Debounce-Zeit vorspulen. */
+  async function search(page: Page, query: string) {
+    await page.fill('#player-search', query);
+    await page.clock.runFor(DEBOUNCE_MS);
+  }
 
   test.beforeEach(async ({ page }) => {
+    await page.clock.install();
     await page.goto(`login.php?hash=${adminHash}`);
     await page.goto('players.php');
+    // Uhr anhalten: Zeit vergeht nur noch über runFor()
+    await page.clock.pauseAt(new Date(Date.now() + 60_000));
   });
 
   test('Suchfeld ist sichtbar', async ({ page }) => {
@@ -13,109 +31,63 @@ test.describe('Spieler-Suche Tests', () => {
   });
 
   test('Alle Spieler sind initial sichtbar', async ({ page }) => {
-    const cards = page.locator('#players .events .event-card');
-    const count = await cards.count();
+    const count = await cards(page).count();
     expect(count).toBeGreaterThanOrEqual(6);
-    for (let i = 0; i < count; i++) {
-      await expect(cards.nth(i)).toBeVisible();
-    }
+    await expect(visibleCards(page)).toHaveCount(count);
   });
 
   test('Suche filtert Spieler nach Name', async ({ page }) => {
-    await page.fill('#player-search', 'Admin');
-    // Warten auf Debounce (500ms)
-    await page.waitForTimeout(600);
-
-    const adminCard = page.locator('#players .events .event-card', { hasText: 'Admin' });
-    await expect(adminCard.first()).toBeVisible();
-
-    // Spieler ohne "Admin" im Namen sollten ausgeblendet sein
-    const gameCard = page.locator('#players .events .event-card', { hasText: 'E2E Test Spieler Game' });
-    await expect(gameCard).toBeHidden();
+    await search(page, 'Admin');
+    await expect(card(page, 'Admin').first()).toBeVisible();
+    // Spieler ohne "Admin" im Namen sind ausgeblendet
+    await expect(card(page, 'E2E Test Spieler Game')).toBeHidden();
   });
 
   test('Suche ist case-insensitiv', async ({ page }) => {
-    await page.fill('#player-search', 'admin');
-    await page.waitForTimeout(600);
+    await search(page, 'admin');
+    await expect(card(page, 'Admin').first()).toBeVisible();
+    await expect(card(page, 'E2E Test Spieler Game')).toBeHidden();
 
-    const adminCard = page.locator('#players .events .event-card', { hasText: 'Admin' });
-    await expect(adminCard.first()).toBeVisible();
-
-    await page.fill('#player-search', 'ADMIN');
-    await page.waitForTimeout(600);
-
-    await expect(adminCard.first()).toBeVisible();
+    await search(page, 'ADMIN');
+    await expect(card(page, 'Admin').first()).toBeVisible();
+    await expect(card(page, 'E2E Test Spieler Game')).toBeHidden();
   });
 
   test('Leere Suche zeigt alle Spieler wieder an', async ({ page }) => {
-    await page.fill('#player-search', 'Admin');
-    await page.waitForTimeout(600);
+    const count = await cards(page).count();
+    await search(page, 'Admin');
+    await expect(card(page, 'E2E Test Spieler Game')).toBeHidden();
 
-    // Einige Spieler sind ausgeblendet
-    const gameCard = page.locator('#players .events .event-card', { hasText: 'E2E Test Spieler Game' });
-    await expect(gameCard).toBeHidden();
-
-    // Suchfeld leeren
-    await page.fill('#player-search', '');
-    await page.waitForTimeout(600);
-
-    // Alle Spieler wieder sichtbar
-    const cards = page.locator('#players .events .event-card');
-    const count = await cards.count();
-    for (let i = 0; i < count; i++) {
-      await expect(cards.nth(i)).toBeVisible();
-    }
+    await search(page, '');
+    await expect(visibleCards(page)).toHaveCount(count);
   });
 
   test('Suche ohne Treffer blendet alle Spieler aus', async ({ page }) => {
-    await page.fill('#player-search', 'xyzNichtVorhanden');
-    await page.waitForTimeout(600);
-
-    const cards = page.locator('#players .events .event-card');
-    const count = await cards.count();
-    for (let i = 0; i < count; i++) {
-      await expect(cards.nth(i)).toBeHidden();
-    }
+    await search(page, 'xyzNichtVorhanden');
+    await expect(visibleCards(page)).toHaveCount(0);
   });
 
   test('Suche mit Teilstring findet Spieler', async ({ page }) => {
-    await page.fill('#player-search', 'Spieler');
-    await page.waitForTimeout(600);
+    await search(page, 'Spieler');
+    await expect(card(page, 'E2E Test Spieler Game')).toBeVisible();
+    await expect(card(page, 'E2E Test Spieler Training')).toBeVisible();
 
-    // Alle Spieler mit "Spieler" im Namen sichtbar
-    const gameCard = page.locator('#players .events .event-card', { hasText: 'E2E Test Spieler Game' });
-    await expect(gameCard).toBeVisible();
-
-    const trainingCard = page.locator('#players .events .event-card', { hasText: 'E2E Test Spieler Training' });
-    await expect(trainingCard).toBeVisible();
-
-    // "Admin" hat kein "Spieler" im Namen - nur die erste Card mit exakt "Admin" prüfen
-    const allCards = page.locator('#players .events .event-card');
-    const count = await allCards.count();
-    let adminOnlyHidden = false;
-    for (let i = 0; i < count; i++) {
-      const name = await allCards.nth(i).locator('.card-header h3').textContent();
-      if (name?.trim() === 'Admin') {
-        await expect(allCards.nth(i)).toBeHidden();
-        adminOnlyHidden = true;
-      }
-    }
-    expect(adminOnlyHidden).toBe(true);
+    // "Admin" hat kein "Spieler" im Namen
+    const admin = cards(page).filter({ has: page.locator('.card-header h3', { hasText: /^\s*Admin\s*$/ }) });
+    await expect(admin).toHaveCount(1);
+    await expect(admin).toBeHidden();
   });
 
   test('Debounce verzögert die Filterung', async ({ page }) => {
+    const count = await cards(page).count();
     await page.fill('#player-search', 'xyzNichtVorhanden');
 
-    // Direkt nach Eingabe sollten Spieler noch sichtbar sein (Debounce noch nicht ausgelöst)
-    const cards = page.locator('#players .events .event-card');
-    const firstCard = cards.first();
-    await expect(firstCard).toBeVisible();
+    // Kurz vor Ablauf der Debounce-Zeit ist noch nichts gefiltert
+    await page.clock.runFor(DEBOUNCE_MS - 1);
+    await expect(visibleCards(page)).toHaveCount(count);
 
-    // Nach Debounce sollten alle ausgeblendet sein
-    await page.waitForTimeout(600);
-    const count = await cards.count();
-    for (let i = 0; i < count; i++) {
-      await expect(cards.nth(i)).toBeHidden();
-    }
+    // Danach sind alle ausgeblendet
+    await page.clock.runFor(1);
+    await expect(visibleCards(page)).toHaveCount(0);
   });
 });

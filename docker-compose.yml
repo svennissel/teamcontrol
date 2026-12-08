@@ -77,6 +77,9 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+      # Während des Starts häufiger prüfen: die Tests beginnen, sobald die Datenbank bereit ist
+      start_period: 60s
+      start_interval: 250ms
     profiles:
       - e2e
 

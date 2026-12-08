@@ -65,11 +65,21 @@ nicht root). PHP-Änderungen sind sofort wirksam, es gibt keinen Build-Schritt.
 | Nur den Installer-Test | `./dev.sh e2e-browser installer` |
 | Reste abgebrochener E2E-Läufe entfernen | `./dev.sh e2e-stop` |
 
-**E2E-Umgebung**: Jeder Browser bekommt ein eigenes Compose-Projekt (`teamcontrol-e2e-<browser>`) mit MariaDB im
-Speicher (frisch aus `tests/e2e/seed.sql`), PHP und Apache; es wird danach wieder entfernt. Die
+**E2E-Umgebung**: Jeder Browser wird in 2 Teile aufgeteilt (Playwright `--shard`, ändern mit `E2E_SHARDS=<n>`;
+bei einzelnen Specs wird nicht aufgeteilt). Jeder Teil bekommt ein eigenes Compose-Projekt
+(`teamcontrol-e2e-<browser>-<teil>`) mit MariaDB im Speicher (frisch aus `tests/e2e/seed.sql`), PHP und Apache;
+es wird danach wieder entfernt. Alle Teile laufen gleichzeitig und beeinflussen sich nicht, die
 Entwicklungsdatenbank bleibt unberührt. Der Playwright-Container teilt sich das Netzwerk mit dem Apache, die Tests
 laufen also gegen `https://localhost/` (Zertifikat aus `docker/certs`, Zertifikatsfehler werden ignoriert).
 Das Playwright-Image hat automatisch die Version aus `package-lock.json`.
+
+Laufzeiten (24 Kerne): `./dev.sh check` ≈ 16 s, `./dev.sh e2e-all` ≈ 25 s, `./dev.sh coverage` ≈ 26 s. Mehr als 2
+Teile bringen keinen Gewinn mehr und führen unter Last vereinzelt zu Zeitüberschreitungen. Messungen und Ideen zur
+weiteren Optimierung: [docs/testlaufzeiten.md](docs/testlaufzeiten.md).
+
+**Wartezeiten in Tests**: keine festen Pausen (`waitForTimeout`), sondern auf den erwarteten Zustand warten
+(`expect(...)`). Zeitgesteuertes Verhalten (z. B. das Debounce der Spielersuche) mit `page.clock` vorspulen, siehe
+`tests/e2e/player_search.spec.ts`.
 
 **Testdaten** (`tests/e2e/seed.sql`): feste Spieler/Mannschaften mit bekannten Hashes (z. B. `testHash` = Admin);
 Termine liegen relativ zum Testlauf in der Zukunft (`DATE_ADD(CURDATE(), INTERVAL 60 DAY)`), damit sie nicht
@@ -79,8 +89,8 @@ veralten. Jeder Browser startet mit einer frischen Datenbank.
 `public/` ohne `config.php` (`var/installer/public`) und leerer Datenbank (`docker-compose.installer.yml`). Die
 anderen Projekte ignorieren diesen Ordner.
 
-Ergebnisse: `playwright-report/<browser>/index.html`, Screenshots/Traces in `test-results/<browser>/`, bei
-mehreren Browsern die Konsolenausgabe in `var/e2e/<browser>.log`.
+Ergebnisse je Teil: `playwright-report/<id>/index.html`, Screenshots/Traces in `test-results/<id>/`, die
+Konsolenausgabe in `var/e2e/<id>.log` (`<id>` = z. B. `firefox-2`).
 
 Lokal gegen die laufende Entwicklungsumgebung (Playwright im Host installiert):
 `npx playwright test` nutzt `https://localhost:8444/` – Achtung, das verändert die Entwicklungsdatenbank und

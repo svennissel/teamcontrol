@@ -211,7 +211,8 @@ test.describe('Training-Seite Tests', () => {
     const adminCard1 = page.locator('.event-card', { hasText: time1 }).first();
     await adminCard1.locator('.delete-btn').click();
     await page.locator('#confirmModalDeleteSeries').click();
-    await page.waitForTimeout(500);
+    // Warten, bis die Seite nach dem Löschen neu geladen ist
+    await expect(page.locator('.event-card', { hasText: time1 })).toHaveCount(0);
     const adminCard2 = page.locator('.event-card', { hasText: time2 }).first();
     await adminCard2.locator('.delete-btn').click();
     await page.locator('#confirmModalDeleteSeries').click();
