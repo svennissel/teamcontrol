@@ -64,7 +64,7 @@ test.describe('Mannschafts-Link', () => {
     await page.goto(registerUrl);
     await page.locator('input[name="name"]').fill('Neuer Anmelder');
     await page.locator('.register-submit').click();
-    await expect(page.locator('.error')).toContainText('Spieler mit gleichen Namen existiert bereits.');
+    await expect(page.locator('.error')).toContainText('Es gibt bereits einen Spieler mit diesem Namen.');
   });
 
   test('Ungültiges CSRF-Token und manipulierte Mannschaft', async ({ page }) => {

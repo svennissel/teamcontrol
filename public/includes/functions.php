@@ -2,6 +2,7 @@
 require_once 'db.php';
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/hash.php';
+require_once __DIR__ . '/settings.php';
 
 function getMatches(?int $playerId = null): array {
     global $pdo;
@@ -11,11 +12,13 @@ function getMatches(?int $playerId = null): array {
             JOIN team_players tp ON m.team_id = tp.team_id 
            WHERE tp.player_id = ? 
              AND (tp.isMatchPlayer = 1 OR tp.isMatchViewer = 1) 
-             AND (STR_TO_DATE(CONCAT(m.match_date, ' ', m.start_time), '%Y-%m-%d %H:%i:%s') >= NOW() - INTERVAL 6 HOUR)
+             AND (STR_TO_DATE(CONCAT(m.match_date, ' ', m.start_time), '%Y-%m-%d %H:%i:%s') >= ?)
            ORDER BY match_date ASC, start_time ASC";
 
+    // Spiele bleiben nach Spielbeginn noch eine einstellbare Zeit sichtbar (Admin → Konfiguration)
+    $visibleSince = date('Y-m-d H:i:s', time() - getSetting('match_visible_hours') * 3600);
     $stmt = $pdo->prepare($sql);
-    $stmt->execute([$playerId]);
+    $stmt->execute([$playerId, $visibleSince]);
     $matches = $stmt->fetchAll();
 
     return $matches;
@@ -25,6 +28,11 @@ function getTrainings(?int $playerId): array {
     global $pdo;
 
     // Einmalige und Override-Trainings laden (nicht-wöchentlich)
+
+    // Trainings bleiben nach Beginn noch eine einstellbare Zeit sichtbar (Admin → Konfiguration)
+    $settings = getSettings();
+    $visibleSince = new DateTime();
+    $visibleSince->modify('-' . $settings['training_visible_hours'] . ' hours');
 
     $params = [];
     $params[] = $playerId;
@@ -37,11 +45,10 @@ function getTrainings(?int $playerId): array {
             WHERE tp.player_id = ?
         )
     ) AND t.is_weekly = 0 
-        AND (
-            (STR_TO_DATE(CONCAT(t.training_date, ' ', t.training_time), '%Y-%m-%d %H:%i:%s') >= NOW() - INTERVAL 6 HOUR)
-            OR (is_cancelled = 1 AND override_date = CURDATE())
-        ) 
+        AND t.is_cancelled = 0
+        AND STR_TO_DATE(CONCAT(t.training_date, ' ', t.training_time), '%Y-%m-%d %H:%i:%s') >= ?
         ORDER BY training_date ASC, training_time ASC";
+    $params[] = $visibleSince->format('Y-m-d H:i:s');
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -65,24 +72,13 @@ function getTrainings(?int $playerId): array {
     $stmtWeekly->execute($paramsWeekly);
     $weeklyTrainings = $stmtWeekly->fetchAll();
 
-    // Override-Dates sammeln (Daten die durch Einzelbearbeitung ersetzt wurden)
-    $overrideDates = [];
-    foreach ($singleTrainings as $t) {
-        if (!empty($t['parent_training_id']) && !empty($t['override_date'])) {
-            $overrideDates[$t['parent_training_id']][] = $t['override_date'];
-        }
-    }
+    // Override-Dates sammeln (Daten, die durch Einzelbearbeitung ersetzt oder abgesagt wurden). Unabhängig vom
+    // Zeitfenster laden: Ein auf einen früheren Tag verschobener Termin ersetzt das ursprüngliche Datum weiterhin.
+    $overrideDates = loadTrainingOverrideDates(array_column($weeklyTrainings, 'id'));
 
-    // Cancelled Overrides herausfiltern
-    $singleTrainings = array_filter($singleTrainings, function($t) {
-        return empty($t['is_cancelled']);
-    });
-    $singleTrainings = array_values($singleTrainings);
-
-    // Wöchentliche Trainings in virtuelle Einzeltermine expandieren (nächste 20 Wochen)
+    // Wöchentliche Trainings in virtuelle Einzeltermine expandieren (Anzahl laut Einstellung training_display_count)
     $expandedTrainings = [];
-    $now = new DateTime();
-    $now->modify('-6 hours');
+    $now = clone $visibleSince;
 
     foreach ($weeklyTrainings as $weekly) {
         $start = new DateTime($weekly['training_date']);
@@ -95,7 +91,7 @@ function getTrainings(?int $playerId): array {
             if ($start->format('w') != $weekly['day_of_week']) {
                 $start->modify('next ' . $days[$weekly['day_of_week']]);
             }
-            // Prüfen ob der heutige Termin noch gültig ist (innerhalb 6h Fenster)
+            // Prüfen ob der heutige Termin noch angezeigt wird (Anzeigedauer nach Beginn)
             $todayOccurrence = new DateTime($start->format('Y-m-d') . ' ' . $weekly['training_time']);
             if ($todayOccurrence < $now) {
                 $start->modify('+1 week');
@@ -104,7 +100,7 @@ function getTrainings(?int $playerId): array {
 
         $count = 0;
         $current = clone $start;
-        while ($count < TRAINING_DISPLAY_COUNT) {
+        while ($count < $settings['training_display_count']) {
             $dateStr = $current->format('Y-m-d');
             
             // Prüfen ob dieses Datum durch ein Override ersetzt wurde
@@ -151,24 +147,148 @@ function updateAttendance(int $voterId, int $playerId, string $eventType, int $e
     }
     
     global $pdo;
-    
-    // Prüfen ob bereits ein Eintrag existiert
-    if ($occurrenceDate) {
-        $stmt = $pdo->prepare("SELECT id FROM attendance WHERE player_id = ? AND event_type = ? AND event_id = ? AND occurrence_date = ?");
-        $stmt->execute([$playerId, $eventType, $eventId, $occurrenceDate]);
-    } else {
-        $stmt = $pdo->prepare("SELECT id FROM attendance WHERE player_id = ? AND event_type = ? AND event_id = ? AND occurrence_date IS NULL");
-        $stmt->execute([$playerId, $eventType, $eventId]);
-    }
-    $existing = $stmt->fetch();
 
-    if ($existing) {
-        $stmt = $pdo->prepare("UPDATE attendance SET status = ? WHERE id = ?");
-        return $stmt->execute([$status, $existing['id']]);
-    } else {
-        $stmt = $pdo->prepare("INSERT INTO attendance (player_id, event_type, event_id, status, occurrence_date) VALUES (?, ?, ?, ?, ?)");
-        return $stmt->execute([$playerId, $eventType, $eventId, $status, $occurrenceDate]);
+    // Gleichzeitige Abstimmungen (Doppelklick, zwei Geräte) können zwei Zeilen erzeugen, weil der eindeutige
+    // Schlüssel bei occurrence_date = NULL nicht greift. Deshalb: neueste Zeile behalten, ältere löschen.
+    $occurrenceCondition = $occurrenceDate ? 'occurrence_date = ?' : 'occurrence_date IS NULL';
+    $keyParams = $occurrenceDate ? [$playerId, $eventType, $eventId, $occurrenceDate] : [$playerId, $eventType, $eventId];
+    $where = "player_id = ? AND event_type = ? AND event_id = ? AND $occurrenceCondition";
+
+    $stmt = $pdo->prepare("SELECT MAX(id) FROM attendance WHERE $where");
+    $stmt->execute($keyParams);
+    $existingId = $stmt->fetchColumn();
+
+    if (!$existingId) {
+        try {
+            $stmt = $pdo->prepare("INSERT INTO attendance (player_id, event_type, event_id, status, occurrence_date) VALUES (?, ?, ?, ?, ?)");
+            $stmt->execute([$playerId, $eventType, $eventId, $status, $occurrenceDate]);
+            $existingId = $pdo->lastInsertId();
+        } catch (PDOException $e) {
+            // Eine gleichzeitige Abstimmung war schneller (eindeutiger Schlüssel bei Serienterminen)
+            $stmt = $pdo->prepare("SELECT MAX(id) FROM attendance WHERE $where");
+            $stmt->execute($keyParams);
+            $existingId = $stmt->fetchColumn();
+            if (!$existingId) {
+                throw $e;
+            }
+        }
     }
+    $stmt = $pdo->prepare("UPDATE attendance SET status = ? WHERE id = ?");
+    $result = $stmt->execute([$status, $existingId]);
+
+    $stmt = $pdo->prepare("DELETE FROM attendance WHERE $where AND id < ?");
+    $stmt->execute(array_merge($keyParams, [$existingId]));
+    return $result;
+}
+
+/**
+ * Darf $playerId an dem Termin teilnehmen (abstimmen)? Spiele: Mitglied der Mannschaft mit „Spiele abstimmen“.
+ * Trainings: Mitglied einer zugeordneten Mannschaft oder offenes Training. Bei Serien muss $occurrenceDate ein
+ * Datum am Wochentag der Serie sein, bei Einzelterminen leer.
+ */
+function canAttendEvent(int $playerId, string $eventType, int $eventId, ?string $occurrenceDate = null): bool {
+    global $pdo;
+    if ($eventType === 'match') {
+        if ($occurrenceDate !== null) {
+            return false;
+        }
+        $stmt = $pdo->prepare("SELECT 1 FROM matches m JOIN team_players tp ON tp.team_id = m.team_id
+                               WHERE m.id = ? AND tp.player_id = ? AND tp.isMatchPlayer = 1");
+        $stmt->execute([$eventId, $playerId]);
+        return (bool)$stmt->fetch();
+    }
+    if ($eventType !== 'training') {
+        return false;
+    }
+    $stmt = $pdo->prepare("SELECT is_weekly, day_of_week FROM trainings WHERE id = ?");
+    $stmt->execute([$eventId]);
+    $training = $stmt->fetch();
+    if (!$training) {
+        return false;
+    }
+    if ($training['is_weekly']) {
+        $date = parseIsoDate($occurrenceDate);
+        if ($date === null || (int)$date->format('w') !== (int)$training['day_of_week']) {
+            return false;
+        }
+    } elseif ($occurrenceDate !== null) {
+        return false;
+    }
+    $teams = getEventTeams('training', $eventId);
+    if (empty($teams)) {
+        return true; // Offenes Training
+    }
+    $placeholders = implode(',', array_fill(0, count($teams), '?'));
+    $stmt = $pdo->prepare("SELECT 1 FROM team_players WHERE player_id = ? AND team_id IN ($placeholders)");
+    $stmt->execute(array_merge([$playerId], $teams));
+    return (bool)$stmt->fetch();
+}
+
+/** Datum im Format JJJJ-MM-TT als DateTimeImmutable, sonst null. */
+function parseIsoDate(?string $value): ?DateTimeImmutable {
+    if ($value === null) {
+        return null;
+    }
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    return ($date && $date->format('Y-m-d') === $value) ? $date : null;
+}
+
+/**
+ * Wert für ein JavaScript-Argument in einem HTML-Attribut (z. B. onclick="editTeam(<?= jsAttr($team) ?>)").
+ * JSON ist gültiges JavaScript; htmlspecialchars sorgt dafür, dass Anführungszeichen das Attribut nicht beenden.
+ */
+function jsAttr(mixed $value): string {
+    return htmlspecialchars(json_encode($value, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * Führt $callback in einer Transaktion aus. Läuft bereits eine (z. B. in Tests), wird sie mitbenutzt.
+ */
+/**
+ * Unterseiten des Admin-Bereichs, die der Spieler öffnen darf (Reihenfolge = Reihenfolge der Navigation).
+ * Ist die Liste leer, wird der Admin-Bereich nicht angezeigt.
+ *
+ * @return array<string, array{file: string, label: string}> Seitenschlüssel => Datei und Beschriftung
+ */
+function adminPages(array $player): array {
+    $pages = [];
+    if ($player['is_club_admin'] || isAnyTeamAdmin($player['id'])) {
+        $pages['teams'] = ['file' => 'teams.php', 'label' => 'Mannschaften'];
+        $pages['players'] = ['file' => 'players.php', 'label' => 'Spieler'];
+        $pages['import'] = ['file' => 'import.php', 'label' => 'Spiele importieren'];
+    }
+    if ($player['is_club_admin']) {
+        $pages['settings'] = ['file' => 'settings.php', 'label' => 'Konfiguration'];
+    }
+    return $pages;
+}
+
+function runInTransaction(callable $callback): mixed {
+    global $pdo;
+    if ($pdo->inTransaction()) {
+        return $callback();
+    }
+    $pdo->beginTransaction();
+    try {
+        $result = $callback();
+        $pdo->commit();
+        return $result;
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/** Merkt eine Meldung für die nächste Seite vor (Anzeige in printHeader()). $type: success oder error. */
+function flash(string $type, string $message): void {
+    $_SESSION['flash'][] = ['type' => $type, 'message' => $message];
+}
+
+/** Liefert die vorgemerkten Meldungen und löscht sie. */
+function takeFlashMessages(): array {
+    $messages = $_SESSION['flash'] ?? [];
+    unset($_SESSION['flash']);
+    return $messages;
 }
 
 /**
@@ -266,6 +386,15 @@ function createMatch($date, $start, $meeting, $opponent, $isHome, $location, $te
     return $pdo->lastInsertId();
 }
 
+/** ID des Spiels der Mannschaft am Datum gegen den Gegner (Groß-/Kleinschreibung egal), sonst null. */
+function findMatch(int $teamId, string $date, string $opponent): ?int {
+    global $pdo;
+    $stmt = $pdo->prepare("SELECT id FROM matches WHERE team_id = ? AND match_date = ? AND LOWER(opponent) = LOWER(?) LIMIT 1");
+    $stmt->execute([$teamId, $date, trim($opponent)]);
+    $id = $stmt->fetchColumn();
+    return $id ? (int)$id : null;
+}
+
 function updateMatch($id, $date, $start, $meeting, $opponent, $isHome, $location, $teamId) {
     global $pdo;
     $meeting = !empty($meeting) ? $meeting : null;
@@ -311,30 +440,69 @@ function updateTraining($id, $date, $time, $teamIds = []) {
     return $result;
 }
 
-function updateWeeklyTrainingSeries($id, $dayOfWeek, $time, $teamIds = []) {
+/**
+ * Ursprüngliche Daten der geänderten oder abgesagten Serientermine je Serie: [serien_id => ['2030-05-06', …]].
+ */
+function loadTrainingOverrideDates(array $seriesIds): array {
     global $pdo;
-    
-    $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    $start = new DateTime();
+    if (empty($seriesIds)) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($seriesIds), '?'));
+    $stmt = $pdo->prepare("SELECT parent_training_id, override_date FROM trainings
+                           WHERE parent_training_id IN ($placeholders) AND override_date IS NOT NULL");
+    $stmt->execute(array_values($seriesIds));
+    $overrideDates = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $overrideDates[$row['parent_training_id']][] = $row['override_date'];
+    }
+    return $overrideDates;
+}
+
+function updateWeeklyTrainingSeries($id, $dayOfWeek, $time, $teamIds = [], ?string $today = null) {
+    global $pdo;
+
+    $stmt = $pdo->prepare("SELECT training_date, day_of_week FROM trainings WHERE id = ?");
+    $stmt->execute([$id]);
+    $current = $stmt->fetch();
+
+    // Ein Beginn in der Zukunft (z. B. nach der Winterpause) bleibt erhalten, sonst ab heute
+    $today ??= date('Y-m-d');
+    $base = ($current && $current['training_date'] > $today) ? $current['training_date'] : $today;
+    $start = new DateTime($base);
     if ($start->format('w') != $dayOfWeek) {
+        $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
         $start->modify('next ' . $days[$dayOfWeek]);
     }
-    
-    $stmt = $pdo->prepare("UPDATE trainings SET training_date = ?, training_time = ?, day_of_week = ? WHERE id = ?");
-    $result = $stmt->execute([$start->format('Y-m-d'), $time, $dayOfWeek, $id]);
-    assignTeamsToEvent($id, 'training', $teamIds);
-    return $result;
+
+    return runInTransaction(function () use ($pdo, $id, $dayOfWeek, $time, $teamIds, $start, $current) {
+        $stmt = $pdo->prepare("UPDATE trainings SET training_date = ?, training_time = ?, day_of_week = ? WHERE id = ?");
+        $result = $stmt->execute([$start->format('Y-m-d'), $time, $dayOfWeek, $id]);
+        if ($current && (int)$current['day_of_week'] !== (int)$dayOfWeek) {
+            // Absagen beziehen sich auf den alten Wochentag und haben keine Bedeutung mehr
+            $stmt = $pdo->prepare("DELETE FROM trainings WHERE parent_training_id = ? AND is_cancelled = 1");
+            $stmt->execute([$id]);
+        }
+        assignTeamsToEvent($id, 'training', $teamIds);
+        return $result;
+    });
 }
 
 function createTrainingOverride($parentId, $overrideDate, $newDate, $time, $teamIds = []) {
     global $pdo;
-    $stmt = $pdo->prepare("INSERT INTO trainings (training_date, training_time, is_weekly, parent_training_id, override_date) VALUES (?, ?, 0, ?, ?)");
-    $stmt->execute([$newDate, $time, $parentId, $overrideDate]);
-    $trainingId = $pdo->lastInsertId();
-    if (!empty($teamIds)) {
-        assignTeamsToEvent($trainingId, 'training', $teamIds);
-    }
-    return $trainingId;
+    return runInTransaction(function () use ($pdo, $parentId, $overrideDate, $newDate, $time, $teamIds) {
+        $stmt = $pdo->prepare("INSERT INTO trainings (training_date, training_time, is_weekly, parent_training_id, override_date) VALUES (?, ?, 0, ?, ?)");
+        $stmt->execute([$newDate, $time, $parentId, $overrideDate]);
+        $trainingId = $pdo->lastInsertId();
+        if (!empty($teamIds)) {
+            assignTeamsToEvent($trainingId, 'training', $teamIds);
+        }
+        // Bisherige Abstimmungen für diesen Serientermin gehen auf den geänderten Termin über
+        $stmt = $pdo->prepare("UPDATE attendance SET event_id = ?, occurrence_date = NULL
+                               WHERE event_type = 'training' AND event_id = ? AND occurrence_date = ?");
+        $stmt->execute([$trainingId, $parentId, $overrideDate]);
+        return $trainingId;
+    });
 }
 
 function deleteWeeklyTraining($id) {
@@ -421,10 +589,11 @@ function createTeam($name, $logo) {
     return $stmt->execute([$name, $logo, $teamHash]);
 }
 
-function updateTeam($id, $name, $logo) {
+function updateTeam($id, $name, $logo, ?string $logoDir = null) {
     global $pdo;
-    deleteTeamLogoFromFileSystem($id);
     if ($logo) {
+        // Altes Logo nur löschen, wenn ein neues hochgeladen wurde
+        deleteTeamLogoFromFileSystem($id, $logoDir);
         $stmt = $pdo->prepare("UPDATE teams SET name = ?, logo = ? WHERE id = ?");
         return $stmt->execute([$name, $logo, $id]);
     } else {
@@ -446,13 +615,13 @@ function deleteTeam($id) {
  * @param $teamId
  * @return void
  */
-function deleteTeamLogoFromFileSystem($teamId): void {
+function deleteTeamLogoFromFileSystem($teamId, ?string $logoDir = null): void {
     global $pdo;
     $stmt = $pdo->prepare("SELECT logo FROM teams WHERE id = ?");
     $stmt->execute([$teamId]);
     $logo = $stmt->fetchColumn();
     if ($logo) {
-        $logoPath = __DIR__ . '/../uploads/logos/' . $logo;
+        $logoPath = ($logoDir ?? __DIR__ . '/../uploads/logos') . '/' . $logo;
         if (file_exists($logoPath)) {
             unlink($logoPath);
         }
@@ -545,47 +714,73 @@ function createPlayer($name, $is_club_admin, $teamIds = [], $adminTeamIds = [], 
 
 
 
-function updatePlayer($id, $name, $is_club_admin, $teamIds = [], $adminTeamIds = [], $voterPermissionPlayerIds = [], $matchPlayerTeamIds = [], $matchViewerTeamIds = []) {
+/**
+ * Speichert einen Spieler. Mit $manageableTeamIds bzw. $manageableVoterTargetIds (Mannschaftsadmin) werden nur
+ * Mitgliedschaften dieser Mannschaften und Stellvertreterrechte für diese Spieler geändert, alles andere bleibt.
+ * $is_club_admin = null lässt die Vereinsadmin-Rolle unverändert.
+ */
+function updatePlayer($id, $name, $is_club_admin, $teamIds = [], $adminTeamIds = [], $voterPermissionPlayerIds = [], $matchPlayerTeamIds = [], $matchViewerTeamIds = [], ?array $manageableTeamIds = null, ?array $manageableVoterTargetIds = null) {
     global $pdo;
-    $stmt = $pdo->prepare("UPDATE players SET name = ?, is_club_admin = ? WHERE id = ?");
-    $result = $stmt->execute([$name, $is_club_admin ? 1 : 0, $id]);
+    $limit = function (array $ids, ?array $allowed): array {
+        $ids = array_map('intval', $ids);
+        return $allowed === null ? $ids : array_values(array_intersect($ids, array_map('intval', $allowed)));
+    };
+    $teamIds = $limit($teamIds, $manageableTeamIds);
+    $adminTeamIds = array_intersect($limit($adminTeamIds, $manageableTeamIds), $teamIds);
+    $matchPlayerTeamIds = array_intersect($limit($matchPlayerTeamIds, $manageableTeamIds), $teamIds);
+    $matchViewerTeamIds = array_intersect($limit($matchViewerTeamIds, $manageableTeamIds), $teamIds);
+    $voterPermissionPlayerIds = $limit($voterPermissionPlayerIds, $manageableVoterTargetIds);
 
-    // Team-Zuordnungen aktualisieren
-    $stmt = $pdo->prepare("DELETE FROM team_players WHERE player_id = ?");
-    $stmt->execute([$id]);
-    foreach ($teamIds as $teamId) {
-        addPlayerToTeam($teamId, $id);
-    }
+    return runInTransaction(function () use ($pdo, $id, $name, $is_club_admin, $teamIds, $adminTeamIds, $voterPermissionPlayerIds, $matchPlayerTeamIds, $matchViewerTeamIds, $manageableTeamIds, $manageableVoterTargetIds) {
+        if ($is_club_admin === null) {
+            $stmt = $pdo->prepare("UPDATE players SET name = ? WHERE id = ?");
+            $result = $stmt->execute([$name, $id]);
+        } else {
+            $stmt = $pdo->prepare("UPDATE players SET name = ?, is_club_admin = ? WHERE id = ?");
+            $result = $stmt->execute([$name, $is_club_admin ? 1 : 0, $id]);
+        }
 
-    // Team-Admin-Zuordnungen aktualisieren
-    $stmt = $pdo->prepare("UPDATE team_players SET isTeamAdmin = FALSE WHERE player_id = ?");
-    $stmt->execute([$id]);
-    foreach ($adminTeamIds as $teamId) {
-        addTeamAdmin($teamId, $id);
-    }
+        // Mitgliedschaften mit Rollen neu setzen (nur im erlaubten Bereich)
+        if ($manageableTeamIds === null || !empty($manageableTeamIds)) {
+            $scope = '';
+            $params = [$id];
+            if ($manageableTeamIds !== null) {
+                $scope = ' AND team_id IN (' . implode(',', array_fill(0, count($manageableTeamIds), '?')) . ')';
+                $params = array_merge($params, array_values($manageableTeamIds));
+            }
+            $stmt = $pdo->prepare("DELETE FROM team_players WHERE player_id = ?$scope");
+            $stmt->execute($params);
+            foreach ($teamIds as $teamId) {
+                addPlayerToTeam($teamId, $id);
+            }
+            foreach ($adminTeamIds as $teamId) {
+                addTeamAdmin($teamId, $id);
+            }
+            foreach ($matchPlayerTeamIds as $teamId) {
+                setMatchPlayer($teamId, $id);
+            }
+            foreach ($matchViewerTeamIds as $teamId) {
+                setMatchViewer($teamId, $id);
+            }
+        }
 
-    // Match-Player-Zuordnungen aktualisieren
-    $stmt = $pdo->prepare("UPDATE team_players SET isMatchPlayer = FALSE WHERE player_id = ?");
-    $stmt->execute([$id]);
-    foreach ($matchPlayerTeamIds as $teamId) {
-        setMatchPlayer($teamId, $id);
-    }
+        // Stellvertreterrechte (nur im erlaubten Bereich)
+        if ($manageableVoterTargetIds === null || !empty($manageableVoterTargetIds)) {
+            $scope = '';
+            $params = [$id];
+            if ($manageableVoterTargetIds !== null) {
+                $scope = ' AND player_id IN (' . implode(',', array_fill(0, count($manageableVoterTargetIds), '?')) . ')';
+                $params = array_merge($params, array_values($manageableVoterTargetIds));
+            }
+            $stmt = $pdo->prepare("DELETE FROM voter_permissions WHERE voter_id = ?$scope");
+            $stmt->execute($params);
+            foreach ($voterPermissionPlayerIds as $targetPlayerId) {
+                addVoterPermission($id, $targetPlayerId);
+            }
+        }
 
-    // Match-Viewer-Zuordnungen aktualisieren
-    $stmt = $pdo->prepare("UPDATE team_players SET isMatchViewer = FALSE WHERE player_id = ?");
-    $stmt->execute([$id]);
-    foreach ($matchViewerTeamIds as $teamId) {
-        setMatchViewer($teamId, $id);
-    }
-
-    // Voter Permissions aktualisieren
-    $stmt = $pdo->prepare("DELETE FROM voter_permissions WHERE voter_id = ?");
-    $stmt->execute([$id]);
-    foreach ($voterPermissionPlayerIds as $targetPlayerId) {
-        addVoterPermission($id, $targetPlayerId);
-    }
-
-    return $result;
+        return $result;
+    });
 }
 
 function addTeamAdmin($teamId, $playerId) {
@@ -697,7 +892,12 @@ function getAdminTeams($playerId) {
 
 function addVoterPermission($voterId, $playerId) {
     global $pdo;
-    $stmt = $pdo->prepare("INSERT IGNORE INTO voter_permissions (voter_id, player_id) VALUES (?, ?)");
+    $stmt = $pdo->prepare("SELECT 1 FROM voter_permissions WHERE voter_id = ? AND player_id = ?");
+    $stmt->execute([$voterId, $playerId]);
+    if ($stmt->fetch()) {
+        return true;
+    }
+    $stmt = $pdo->prepare("INSERT INTO voter_permissions (voter_id, player_id) VALUES (?, ?)");
     return $stmt->execute([$voterId, $playerId]);
 }
 

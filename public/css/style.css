@@ -26,18 +26,21 @@
 body { font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; line-height: 1.4; margin: 0; padding: 0; background: var(--bg-gray); color: var(--text-dark); font-size: 1.2rem; }
 
 /* Header */
-header { background: var(--primary-red); color: var(--text-light); padding: 1rem; display: flex; justify-content: flex-end; align-items: center; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+header { background: var(--primary-red); color: var(--text-light); padding: 0.4rem 1rem; display: flex; justify-content: flex-end; align-items: center; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
 header nav { display: flex; align-items: center; gap: 1rem; width: 100%; }
 header nav a { color: var(--text-light); text-decoration: none; font-weight: 500; padding: 0.5rem; border-radius: 6px; transition: background 0.3s; }
 header nav a:hover { background: var(--dark-red); }
 header nav a.logout-btn { border: 1px solid #ccc; color: #ccc; padding: 2px 6px; border-radius: 4px; font-size: 1rem; transition: all 0.2s; background: none; display: inline-flex; align-items: center; justify-content: center; }
 header nav a.logout-btn:hover { background: rgba(255,255,255,0.1); border-color: #bbb; color: #bbb; }
-.header-left { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
-.player-name { font-weight: bold; }
-.team-name { font-size: 1rem; }
-.team-info-header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; margin-top: 2px; }
-.header-team-logo { height: 30px; width: 30px; object-fit: contain; border-radius: 4px; background: white; padding: 1px; }
-.copy-link-btn { background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); color: white; padding: 4px; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; line-height: 1; }
+/* Kopfzeile in einer Zeile: links Logo und Mannschaften, rechtsbündig Name und Kopieren. Bei Platzmangel wird
+   zuerst der Name gekürzt (starkes flex-shrink), erst danach die Mannschaftsliste; beide enden dann mit „…“. */
+header nav { gap: 0.6rem; }
+.team-info-header { flex: 0 1 auto; min-width: 0; margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-name { flex: 0 1000 auto; min-width: 2.5rem; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.team-name { font-size: 1rem; margin-right: 0.8rem; }
+.team-name:last-child { margin-right: 0; }
+.header-team-logo { height: 30px; width: 30px; object-fit: contain; border-radius: 4px; background: white; padding: 1px; vertical-align: middle; margin-right: 0.5rem; }
+.copy-link-btn { background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); color: white; padding: 4px; border-radius: 4px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; line-height: 1; min-width: 2.75rem; min-height: 2.75rem; box-sizing: border-box; font-size: 1.4rem; flex-shrink: 0; }
 .copy-link-btn:hover { background: rgba(255,255,255,0.3); border-color: white; }
 
 /* Layout */
@@ -53,14 +56,22 @@ h4 { margin: 0;}
 p {margin: 0.5rem;}
 
 /* Action Buttons (add, edit, delete) */
-.btn-add, .edit-btn, .delete-btn { background: none; border: 1px solid #ddd; color: #777; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 1.1rem; transition: all 0.2s; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+/* Mindestens 44×44 Pixel, damit die Knöpfe auf dem Handy gut zu treffen sind */
+.btn-add, .edit-btn, .delete-btn { background: none; border: 1px solid #ddd; color: #666; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 1.1rem; transition: all 0.2s; line-height: 1; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; box-sizing: border-box; }
+/* Entfernen aus der Mannschaft: Umriss-Mülleimer, zur Unterscheidung vom gefüllten Mülleimer (Löschen) */
+.remove-player-btn { font-size: 1.1rem; }
 .btn-add:hover, .edit-btn:hover, .delete-btn:hover { background: #f5f5f5; color: var(--primary-red); border-color: var(--primary-red); }
 
 .ics-preview-message { margin: 0.8rem 0; padding: 0.6rem 0.8rem; border-radius: 6px; background: #f5f5f5; color: #444; font-size: 0.95rem; }
 .ics-preview-message.error { background: #ffebee; color: #b71c1c; }
-.ics-preview-container { display: grid; gap: 0.8rem; margin-top: 0.6rem; max-height: 50vh; overflow-y: auto; padding-right: 0.2rem; }
+/* Vorschau ohne eigene Höhe und Scrollbalken: die Seite wächst mit der Liste */
+.ics-preview-container { display: grid; gap: 0.8rem; margin-top: 0.6rem; }
 .ics-match-row { border: 1px solid #e2e2e2; border-radius: 8px; padding: 0.9rem; background: #fafafa;  margin-bottom: 1.5rem;}
 .ics-location-hidden { display: none; }
+.ics-import-label { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; margin-bottom: 0.6rem; cursor: pointer; }
+.ics-import-label input { width: 1.3rem; height: 1.3rem; accent-color: var(--primary-red); }
+.ics-match-skipped .form-row { opacity: 0.45; }
+.ics-match-hint { margin: 0 0 0.6rem; font-size: 0.9rem; color: #555; }
 
 /* Event Cards */
 .events { display: grid; grid-template-columns: repeat(auto-fill, minmax(23rem, 1fr)); gap: 1rem; margin-bottom: 3.5rem; }
@@ -74,7 +85,7 @@ p {margin: 0.5rem;}
 .time-tiles { display: flex; gap: 8px; margin-bottom: 0.3rem; }
 .event-date-inline, .time-tile { background: var(--chip-bg); padding: var(--chip-padding); border-radius: var(--chip-radius); border: var(--chip-border); color: var(--text-dark); font-size: var(--chip-font-size); font-weight: var(--chip-font-weight); }
 .time-tile { align-items: center; gap: 6px; }
-.time-tile .label { font-size: 0.7rem; color: #999; }
+.time-tile .label { font-size: 0.7rem; color: #666; }
 .time-tile .time { font-size: 0.95rem; font-weight: 700; color: var(--text-dark); }
 
 /* Vote Buttons */
@@ -137,20 +148,44 @@ section form input[type="checkbox"] { width: fit-content; }
 .club-admin-actions form { display: inline; margin: 0; padding: 0; }
 
 /* Tabs */
-.tabs { display: flex; gap: 1rem; margin-bottom: 0.5rem; border-bottom: 2px solid #ddd; padding-bottom: 0; align-items: center; }
+/* Mindesthöhe = Plus-Knopf (2.75rem + 5px Abstand): die Reiterzeile ist gleich hoch, ob der Knopf darin steht
+   (Spiele, Training) oder in der Unterzeile (Admin) */
+.tabs { display: flex; gap: 1rem; margin-bottom: 0.5rem; border-bottom: 2px solid #ddd; padding-bottom: 0; align-items: center; min-height: calc(2.75rem + 5px); }
 .tab-dropdown { display: none; margin-bottom: 1rem; width: 100%; }
 .tab-select { width: 100%; padding: 0.8rem; font-size: 1rem; border: 2px solid var(--primary-red); border-radius: 8px; background-color: white; font-weight: 600; color: var(--text-dark); }
 .tab-actions { margin-left: auto; padding-bottom: 5px; }
 .tab-btn { padding: 0.8rem 1.2rem; border: none; background: none; cursor: pointer; font-size: 1.1rem; font-weight: 600; color: #666; border-bottom: 3px solid transparent; transition: all 0.3s; }
 .tab-btn:hover, .tab-btn.active { color: var(--primary-red); }
 .tab-btn.active { border-bottom-color: var(--primary-red); }
+.tab-btn, .subtab-btn { white-space: nowrap; text-decoration: none; }
+
+/* Unternavigation im Admin-Bereich: bricht bei Platzmangel in die nächste Zeile um */
+.subtabs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-bottom: 0.8rem; }
+.subtab-btn { padding: 0.4rem 0.9rem; border-radius: 20px; border: 1px solid #ddd; background: white; color: #555; font-size: 1rem; font-weight: 600; min-height: 2.75rem; box-sizing: border-box; display: inline-flex; align-items: center; }
+.subtab-btn:hover { border-color: var(--primary-red); color: var(--primary-red); }
+.subtab-btn.active { background: var(--primary-red); border-color: var(--primary-red); color: white; }
+.subtabs .tab-actions { margin-left: auto; }
+
+/* Seiten im Admin-Bereich (Import, Konfiguration) */
+.admin-panel { background: white; border-radius: 8px; padding: 1.2rem; box-shadow: 0 2px 4px rgba(0,0,0,0.08); max-width: 52rem; box-sizing: border-box; }
+.admin-panel h2 { margin: 0 0 0.8rem; font-size: 1.3rem; }
+.admin-intro { font-size: 1rem; color: #444; margin: 0 0 1rem; }
+.admin-panel .setting-item { display: block; margin-bottom: 1.2rem; }
+.setting-item label { display: block; font-weight: 600; font-size: 1rem; margin-bottom: 0.3rem; }
+.admin-panel .setting-input { display: flex; flex-direction: row; margin: 0; align-items: center; gap: 0.5rem; font-size: 1rem; }
+.setting-input input { width: 6rem; padding: 0.6rem; font-size: 1rem; border: 1px solid var(--input-border-strong); border-radius: 8px; box-sizing: border-box; }
+.admin-panel .btn-confirm-ok { white-space: nowrap; }
+.setting-help { font-size: 0.9rem; color: #595959; margin: 0.3rem 0 0; }
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 
-/* Modal */
-.modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); overflow-y: auto; }
+/* Modal (natives <dialog>: deckt die ganze Seite ab, der Inhalt scrollt darin) */
+.modal { display: none; position: fixed; z-index: 1000; inset: 0; width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0; padding: 0; border: none; background: rgba(0,0,0,0.5); overflow-y: auto; box-sizing: border-box; color: inherit; }
+.modal[open] { display: block; }
+.modal::backdrop { background: transparent; }
 .modal-content { background: #fff; margin: 1em auto; padding: 2.5rem; border-radius: var(--border-radius); max-width: 620px; position: relative;}
-.modal-content h2 { margin-top: 0; margin-bottom: 1rem; font-size: 1.5rem; border-bottom: 2px solid }
+.modal-content h2 { margin-top: 0; margin-bottom: 1rem; font-size: 1.5rem; border-bottom: 2px solid; padding-right: 3rem; box-sizing: border-box; }
+.form-label { font-weight: 600; color: #444; font-size: 0.95rem; }
 .form-row div { display: grid; grid-template-columns: 160px 1fr; margin-bottom: 1rem; justify-items: start; }
 .form-row label { font-weight: 600; color: #444; font-size: 0.95rem; }
 .form-row input:not([type="checkbox"]), .form-row select{
@@ -171,8 +206,8 @@ section form input[type="checkbox"] { width: fit-content; }
 }
 
 
-.close { position: absolute; right: 1.2rem; top: 1.2rem; color: #bbb; font-size: 3rem; height: 32px; display: flex; align-items: center; }
-.close:hover { color: var(--primary-red); }
+.close { position: absolute; right: 0.8rem; top: 0.8rem; color: #666; font-size: 2.5rem; width: 2.75rem; height: 2.75rem; display: flex; align-items: center; justify-content: center; background: none; border: none; border-radius: 6px; cursor: pointer; line-height: 1; padding: 0; }
+.close:hover, .close:focus-visible { color: var(--primary-red); background: #f5f5f5; }
 .confirm-modal-content { max-width: 400px; text-align: center; }
 .confirm-modal-content h2 { text-align: center; }
 .confirm-modal-content p { font-size: 1.05rem; color: #333; margin: 1.5rem 0; }
@@ -190,7 +225,10 @@ section form input[type="checkbox"] { width: fit-content; }
 .event-teams { font-size: 0.9rem; color: #777; }
 
 /* Copy Link Row */
-.copy-link-row { display: flex; gap: 5px; margin: 8px }
+.copy-link-row { display: flex; align-items: center; gap: 5px; margin: 8px 0; }
+.copy-link-row label { white-space: nowrap; }
+.player-club-admin { font-weight: 600; color: var(--primary-red); margin: 0.3rem 0; }
+.player-teams { margin: 0.3rem 0; }
 .copy-link-row input[type="text"] { flex-grow: 1; width: 2rem }
 .copy-link-row .edit-btn { padding: 2px 8px; }
 
@@ -244,7 +282,6 @@ section form input[type="checkbox"] { width: fit-content; }
 .weekly-fields { display: none; }
 
 /* Header Player Row */
-.header-player-row { display: flex; align-items: center; gap: 10px; }
 
 /* Clear Selection Button */
 .btn-clear-selection { margin-top: 6px; }
@@ -261,7 +298,7 @@ section form input[type="checkbox"] { width: fit-content; }
 /* Attendance Vote Buttons (inline in attendance modal) */
 .attendance-group li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .attendance-vote-btns { display: inline-flex; gap: 0.25rem; margin-left: auto; flex-shrink: 0; }
-.attendance-vote-btn { border: 1px solid #ddd; background: #fff; border-radius: 4px; cursor: pointer; padding: 0.5rem 1rem; font-size: 1.2rem; line-height: 1; }
+.attendance-vote-btn { border: 1px solid #ddd; background: #fff; border-radius: 4px; cursor: pointer; padding: 0.5rem 1rem; font-size: 1.2rem; line-height: 1; min-height: 2.75rem; min-width: 2.75rem; }
 .attendance-vote-btn:hover { background: #f0f0f0; }
 .attendance-vote-yes .fa-thumbs-up { color: #4caf50; }
 .attendance-vote-maybe .fa-question { color: #ff9800; }
@@ -277,6 +314,20 @@ section form input[type="checkbox"] { width: fit-content; }
 
 
 
+
+/* Meldungen nach Aktionen (Toast) */
+.toast-container { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 3000; display: flex; flex-direction: column; gap: 0.5rem; width: min(30rem, calc(100% - 2rem)); pointer-events: none; }
+.toast { pointer-events: auto; padding: 0.8rem 1rem; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.2); font-size: 1rem; cursor: pointer; }
+.toast-success { background: #1b5e20; color: #fff; }
+.toast-error { background: #b71c1c; color: #fff; }
+
+/* Fußzeile */
+.page-footer { text-align: center; padding: 1rem; font-size: 0.85rem; color: #595959; }
+.page-footer a { color: #595959; text-decoration: none; display: inline-block; padding: 0.6rem; }
+.page-footer a:hover, .page-footer a:focus-visible { text-decoration: underline; }
+
+/* Sichtbarer Tastaturfokus */
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--primary-red); outline-offset: 2px; }
 
 /* 1-2 Columns with lower gabs  */
 @media (max-width: 52rem) {
@@ -303,26 +354,35 @@ section form input[type="checkbox"] { width: fit-content; }
 
 /* 1 Column for normal smartphones */
 @media (max-width: 25.5rem) {
-    .events { grid-template-columns: 1fr; gap: 0.8rem; }
+    .events { grid-template-columns: minmax(0, 1fr); gap: 0.8rem; }
     main { padding: 0.3rem; }
-    .tabs { gap: 0.2rem;}
     .card-subtitle { font-size: 0.9rem; }
-    .tab-btn { padding: 0.4rem 0.1rem; font-size: 0.9rem }
     .event-date-inline, .time-tile { padding: 0.2rem 0.1rem; }
     .team-role-item { gap: 0.5rem; padding: 0.5rem 0.8rem; }
 
 }
 
+/* Hauptnavigation hat nur drei Reiter (Spiele, Training, Admin): Schrift erst sehr spät verkleinern */
+@media (max-width: 21rem) {
+    .tabs { gap: 0.3rem; }
+    .tab-btn { padding: 0.4rem 0.3rem; font-size: 1rem; }
+    .subtab-btn { padding: 0.3rem 0.7rem; font-size: 0.95rem; }
+    .player-name { font-size: 1.05rem; }
+}
+
 /* Big text size as long as posible */
 @media (max-width: 20.5rem) {
+    .vote-buttons, .vote-buttons form { gap: 0.4rem; }
+    .vote-buttons button { min-width: 0; padding: 0 0.3rem; }
+    .btn-attendance { padding: 0 0.6rem; }
     .event-date-inline, .time-tile { font-size: 0.85rem; }
     .time-tile .time { font-size: 0.85rem; }
 }
 
 
 /* Minimal spaces and do not using tabs. Using dropdown */
-@media (max-width: 19.5rem) {
-    .tabs { display: none; }
+@media (max-width: 16.5rem) {
+    .tabs, .subtabs { display: none; }
     .tab-dropdown { display: flex; align-items: center; gap: 10px; }
     .tab-select { flex-grow: 1; }
 

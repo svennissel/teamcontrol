@@ -9,7 +9,3 @@ parameters:
         - public/config.php
     scanFiles:
         - public/config-template.php
-    ignoreErrors:
-        -
-            message: '#Variable \$title on left side of \?\? is never defined\.#'
-            path: public/includes/header.php

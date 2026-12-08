@@ -49,9 +49,9 @@ printHeader($player, $playerTeams, "trainings");
     <section>
         <?php if (!empty($displayedTeams)): ?>
             <div class="filter-container">
-                <button class="filter-btn active" onclick="filterEvents('all', this)">Alle</button>
+                <button class="filter-btn active" aria-pressed="true" onclick="filterEvents('all', this)">Alle</button>
                 <?php foreach ($displayedTeams as $t): ?>
-                    <button class="filter-btn" onclick="filterEvents('team-<?php echo $t['id']; ?>', this)"><?php echo htmlspecialchars($t['name']); ?></button>
+                    <button class="filter-btn" aria-pressed="false" onclick="filterEvents('team-<?php echo $t['id']; ?>', this)"><?php echo htmlspecialchars($t['name']); ?></button>
                 <?php endforeach; ?>
             </div>
         <?php endif; ?>
@@ -96,14 +96,14 @@ printHeader($player, $playerTeams, "trainings");
                         </h3>
                         <?php if ($canEditTraining): ?>
                         <div class="club-admin-actions">
-                            <button class="edit-btn" onclick='editTraining(<?php echo json_encode($training); ?>)' title="Bearbeiten"><i class="fa-solid fa-pen"></i></button>
+                            <button class="edit-btn" onclick="editTraining(<?php echo jsAttr($training); ?>)" title="Training bearbeiten" aria-label="Training am <?php echo date('d.m.Y', strtotime($training['training_date'])); ?> bearbeiten"><i class="fa-solid fa-pen"></i></button>
                             <form action="action.php" method="POST" class="inline-form" onsubmit="confirmDeleteTraining(event, <?php echo !empty($training['is_weekly']) ? 'true' : 'false'; ?>)">
                                 <?php echo csrfField(); ?>
                                 <input type="hidden" name="action" value="delete_training">
                                 <input type="hidden" name="training_id" value="<?php echo $training['id']; ?>">
                                 <input type="hidden" name="delete_mode" value="single">
-                                <input type="hidden" name="occurrence_date" value="<?php echo $training['occurrence_date'] ?? ''; ?>">
-                                <button type="submit" class="delete-btn" title="Löschen"><i class="fa-solid fa-trash"></i></button>
+                                <input type="hidden" name="occurrence_date" value="<?php echo htmlspecialchars($training['occurrence_date'] ?? ''); ?>">
+                                <button type="submit" class="delete-btn" title="Training löschen" aria-label="Training am <?php echo date('d.m.Y', strtotime($training['training_date'])); ?> löschen"><i class="fa-solid fa-trash"></i></button>
                             </form>
                         </div>
                         <?php endif; ?>
@@ -170,10 +170,13 @@ printHeader($player, $playerTeams, "trainings");
                                 <input type="hidden" name="event_type" value="training">
                                 <input type="hidden" name="event_id" value="<?php echo $training['id']; ?>">
                                 <input type="hidden" name="target_player_id" value="<?php echo $player_id; ?>">
-                                <input type="hidden" name="occurrence_date" value="<?php echo $occurrenceDate ?? ''; ?>">
-                                <button type="submit" name="status" value="yes" title="Zusage" class="<?php echo (isset($myAttendance['training'][$attendanceKey]) && $myAttendance['training'][$attendanceKey] === 'yes') ? 'active' : ''; ?>"><i class="fa-solid fa-thumbs-up"></i> <span class="count"><?php echo $counts['yes']; ?></span></button>
-                                <button type="submit" name="status" value="maybe" title="Vielleicht" class="<?php echo (isset($myAttendance['training'][$attendanceKey]) && $myAttendance['training'][$attendanceKey] === 'maybe') ? 'active' : ''; ?>"><i class="fa-solid fa-question"></i> <span class="count"><?php echo $counts['maybe']; ?></span></button>
-                                <button type="submit" name="status" value="no" title="Absage" class="<?php echo (isset($myAttendance['training'][$attendanceKey]) && $myAttendance['training'][$attendanceKey] === 'no') ? 'active' : ''; ?>"><i class="fa-solid fa-thumbs-down"></i> <span class="count"><?php echo $counts['no']; ?></span></button>
+                                <input type="hidden" name="occurrence_date" value="<?php echo htmlspecialchars($occurrenceDate ?? ''); ?>">
+                                <?php $isActive = ($myAttendance['training'][$attendanceKey] ?? null) === 'yes'; ?>
+                                <button type="submit" name="status" value="yes" title="Zusage" aria-label="Zusage" aria-pressed="<?php echo $isActive ? 'true' : 'false'; ?>" class="<?php echo $isActive ? 'active' : ''; ?>"><i class="fa-solid fa-thumbs-up" aria-hidden="true"></i> <span class="count"><?php echo $counts['yes']; ?></span></button>
+                                <?php $isActive = ($myAttendance['training'][$attendanceKey] ?? null) === 'maybe'; ?>
+                                <button type="submit" name="status" value="maybe" title="Vielleicht" aria-label="Vielleicht" aria-pressed="<?php echo $isActive ? 'true' : 'false'; ?>" class="<?php echo $isActive ? 'active' : ''; ?>"><i class="fa-solid fa-question" aria-hidden="true"></i> <span class="count"><?php echo $counts['maybe']; ?></span></button>
+                                <?php $isActive = ($myAttendance['training'][$attendanceKey] ?? null) === 'no'; ?>
+                                <button type="submit" name="status" value="no" title="Absage" aria-label="Absage" aria-pressed="<?php echo $isActive ? 'true' : 'false'; ?>" class="<?php echo $isActive ? 'active' : ''; ?>"><i class="fa-solid fa-thumbs-down" aria-hidden="true"></i> <span class="count"><?php echo $counts['no']; ?></span></button>
                             </form>
                         <?php endif; ?>
                         <?php
@@ -188,15 +191,13 @@ printHeader($player, $playerTeams, "trainings");
                             ];
                         }
                         ?>
-                        <button type="button" class="btn-attendance" title="Teilnehmerliste" data-attendance-title="Training <?php
-                        $days = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-                        $timestamp = strtotime($training['training_date']);
-                        echo $days[date('w', $timestamp)] . ' ' . date('d.m.Y', $timestamp);
-                        ?>" onclick='showAttendance(<?php echo json_encode($attendance); ?>, "Training <?php
-                        $days = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-                        $timestamp = strtotime($training['training_date']);
-                        echo $days[date('w', $timestamp)] . ' ' . date('d.m.Y', $timestamp);
-                        ?>"<?php if ($attendanceVoteContext): ?>, <?php echo htmlspecialchars(json_encode($attendanceVoteContext), ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>)'><i class="fa-solid fa-users"></i></button>
+                        <?php
+                        $attendanceTitle = 'Training ' . $days[date('w', strtotime($training['training_date']))] . ' ' . date('d.m.Y', strtotime($training['training_date']));
+                        ?>
+                        <button type="button" class="btn-attendance" title="Teilnehmerliste" aria-label="Teilnehmerliste: <?php echo htmlspecialchars($attendanceTitle); ?>"
+                                data-attendance-title="<?php echo htmlspecialchars($attendanceTitle); ?>"
+                                data-attendance="<?php echo jsAttr($attendance); ?>"
+                                <?php if ($attendanceVoteContext): ?>data-vote-context="<?php echo jsAttr($attendanceVoteContext); ?>"<?php endif; ?>><i class="fa-solid fa-users" aria-hidden="true"></i></button>
                     </div>
                 </div>
             <?php endforeach; ?>

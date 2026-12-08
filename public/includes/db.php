@@ -12,9 +12,14 @@ $options = [
     PDO::ATTR_EMULATE_PREPARES   => false,
 ];
 
+// PHP und Datenbank rechnen in derselben Zeitzone (sonst bleiben Termine stundenlang zu lange sichtbar).
+// TIMEZONE fehlt in älteren config.php: dann Europe/Berlin.
+date_default_timezone_set(defined('TIMEZONE') ? TIMEZONE : 'Europe/Berlin');
+
 try {
      global $pdo;
      $pdo = new PDO($dsn, DATABASE_USER, DATABASE_PASSWORD, $options);
+     $pdo->exec("SET time_zone = '" . date('P') . "'");
 } catch (PDOException $e) {
      throw new PDOException($e->getMessage(), (int)$e->getCode());
 }

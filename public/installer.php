@@ -8,6 +8,7 @@ if (file_exists(__DIR__ . '/config.php')) {
 
 require_once __DIR__ . '/includes/hash.php';
 require_once __DIR__ . '/includes/assets.php';
+require_once __DIR__ . '/includes/install.php';
 
 $error = '';
 $success = false;
@@ -34,32 +35,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($tableCheck->rowCount() === 0) {
                 $schema = file_get_contents(__DIR__ . '/sql/schema.sql');
                 $pdo->exec($schema);
+            }
 
-                // Admin-Benutzer erstellen
+            // Ersten Vereinsadmin anlegen, falls es noch keinen gibt (auch bei einem zweiten Versuch,
+            // wenn beim ersten config.php nicht geschrieben werden konnte)
+            $adminHash = $pdo->query("SELECT hash FROM players WHERE is_club_admin = TRUE LIMIT 1")->fetchColumn();
+            if (!$adminHash) {
                 $adminHash = createHash();
                 $stmt = $pdo->prepare("INSERT INTO players (name, hash, is_club_admin) VALUES (?, ?, TRUE)");
                 $stmt->execute([$playerName, $adminHash]);
-
-                // Session starten und Admin einloggen
-                session_start();
-                $_SESSION['hash'] = $adminHash;
             }
-
             $pdo = null;
 
-            // config-template.php lesen und Platzhalter ersetzen
-            $template = file_get_contents(__DIR__ . '/config-template.php');
-            $csrfKey = bin2hex(random_bytes(16)); // 32 Zeichen Hex-String
-
-            $config = str_replace(
-                ['{DATABASE_HOST}', '{DATABASE}', '{DATABASE_USER}', '{DATABASE_PASSWORD}', '{CSRF_ENCRYPTION_KEY}'],
-                [$databaseHost, $database, $databaseUser, $databasePassword, $csrfKey],
-                $template
-            );
-
-            file_put_contents(__DIR__ . '/config.php', $config);
-            header('Location: index.php');
-            exit;
+            // config-template.php lesen und Werte einsetzen
+            $config = buildConfigFile(file_get_contents(__DIR__ . '/config-template.php'), [
+                'DATABASE_HOST' => $databaseHost,
+                'DATABASE' => $database,
+                'DATABASE_USER' => $databaseUser,
+                'DATABASE_PASSWORD' => $databasePassword,
+                'CSRF_ENCRYPTION_KEY' => bin2hex(random_bytes(16)), // 32 Zeichen Hex-String
+            ]);
+            $error = writeConfigFile(__DIR__ . '/config.php', $config) ?? '';
+            if ($error === '') {
+                // Admin direkt anmelden
+                session_start();
+                $_SESSION['hash'] = $adminHash;
+                header('Location: index.php');
+                exit;
+            }
         } catch (PDOException $e) {
             $error = 'Datenbankverbindung fehlgeschlagen: ' . htmlspecialchars($e->getMessage());
         }
@@ -71,6 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="de">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TeamControl - Installation</title>
     <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
     <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
@@ -89,8 +93,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <form method="post">
 
             <div class="form-row">
-                <label for="database">Datenbank Hostname/IP</label>
-                <input type="text" id="database" name="database_host" value="<?= htmlspecialchars($databaseHost) ?>" required>
+                <label for="database_host">Datenbank Hostname/IP</label>
+                <input type="text" id="database_host" name="database_host" value="<?= htmlspecialchars($databaseHost) ?>" required>
             </div>
 
             <div class="form-row">
@@ -109,8 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
 
             <div class="form-row">
-                <label for="database">Admin Spielername</label>
-                <input type="text" id="database" name="player_name" value="<?= htmlspecialchars($playerName) ?>" required>
+                <label for="player_name">Dein Name (erster Vereinsadmin)</label>
+                <input type="text" id="player_name" name="player_name" value="<?= htmlspecialchars($playerName) ?>" required>
             </div>
 
             <button type="submit" class="btn-confirm-ok">Speichern</button>

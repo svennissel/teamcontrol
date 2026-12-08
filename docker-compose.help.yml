@@ -1,0 +1,16 @@
+# Umgebung für die Screenshots der Hilfe (./dev.sh help-screenshots), zusätzlich zu docker-compose.yml:
+# Die Datenbank startet mit dem Schema und den Vorlagedaten aus tests/e2e/help/seed.sql statt tests/e2e/seed.sql,
+# das Mannschaftslogo kommt aus tests/e2e/help/uploads (die echten Uploads unter public/uploads bleiben unberührt).
+services:
+  mariadb-e2e:
+    volumes: !override
+      - ./public/sql/schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+      - ./tests/e2e/help/seed.sql:/docker-entrypoint-initdb.d/002-help.sql:ro
+
+  php-e2e:
+    volumes:
+      - ./tests/e2e/help/uploads:/var/www/html/public/uploads:ro
+
+  apache-e2e:
+    volumes:
+      - ./tests/e2e/help/uploads:/var/www/html/public/uploads:ro

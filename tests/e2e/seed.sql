@@ -150,3 +150,8 @@ INSERT INTO players (id, name, hash, is_club_admin) VALUES (8, 'Spieler Vereinsl
 -- Abmelden für logout.spec.ts (eigener Spieler, damit andere Tests ihre Sitzung behalten)
 INSERT INTO players (id, name, hash, is_club_admin) VALUES (9, 'Spieler Abmelden', 'playerHashAbmelden', FALSE);
 INSERT INTO team_players (team_id, player_id, isMatchPlayer) VALUES (7, 9, true);
+
+-- Team-Admin ohne Vereinsadmin-Rechte für admin.spec.ts (eigene Mannschaft, damit andere Tests unberührt bleiben)
+INSERT INTO teams (id, name, hash) VALUES (8, 'Admin Bereich Team', 'teamHashAdminBereich');
+INSERT INTO players (id, name, hash, is_club_admin) VALUES (10, 'Team Admin Bereich', 'playerHashTeamAdmin', FALSE);
+INSERT INTO team_players (team_id, player_id, isMatchPlayer, isTeamAdmin) VALUES (8, 10, true, true);

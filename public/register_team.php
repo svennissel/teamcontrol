@@ -13,7 +13,33 @@ if (isset($_GET['hash'])) {
 }
 
 if (!$team) {
-    die('Ungültiger Link.');
+    showInvalidTeamLink();
+}
+
+/** Seite für einen ungültigen Mannschafts-Link und Ende. */
+function showInvalidTeamLink(): never {
+    http_response_code(404);
+    ?>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TeamControl - Ungültiger Link</title>
+    <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
+</head>
+<body>
+    <div class="login-container">
+        <h2>Mannschaftsanmeldung</h2>
+        <div class="error" role="alert">Ungültiger Link.</div>
+        <p>Dieser Mannschafts-Link ist nicht (mehr) gültig. Frag deinen Trainer oder Mannschaftsadmin nach dem
+            aktuellen Link.</p>
+        <p><a href="help/">Hilfe zu TeamControl</a></p>
+    </div>
+</body>
+</html>
+    <?php
+    exit;
 }
 
 if (isLoggedIn()) {
@@ -26,7 +52,7 @@ if (isLoggedIn()) {
 
 if (!$success && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCsrfToken($_POST['csrf_token'] ?? null)) {
-        $error = 'Ungültiges CSRF-Token. Bitte versuchen Sie es erneut.';
+        $error = 'Ungültiges CSRF-Token. Bitte lade die Seite neu und versuche es noch einmal.';
     } else {
     $name = isset($_POST['name']) ? trim($_POST['name']) : '';
 
@@ -35,7 +61,7 @@ if (!$success && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $team = getTeamByHash($_POST['hash']);
     }
     if (!$team) {
-        die('Ungültiger Link.');
+        showInvalidTeamLink();
     }
 
     $player_id = isset($_POST['player_id']) ? trim($_POST['player_id']) : '';
@@ -80,7 +106,7 @@ if (!$success && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $error = 'Fehler beim Erstellen des Spielers.';
         } else {
-            $error = 'Spieler mit gleichen Namen existiert bereits.';
+            $error = 'Es gibt bereits einen Spieler mit diesem Namen. Wenn du das bist, wähle dich oben aus der Liste aus – sonst ergänze z. B. den Nachnamen.';
         }
     }
     }
@@ -97,6 +123,7 @@ $selectablePlayers = array_filter($teamPlayers, function($p) {
 <head>
     <meta charset="UTF-8">
     <title>TeamControl - Mannschaftsanmeldung</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
@@ -104,38 +131,38 @@ $selectablePlayers = array_filter($teamPlayers, function($p) {
     <div class="login-container">
         <h2>Anmeldung für <?php echo htmlspecialchars($team['name']); ?></h2>
         <?php if ($error): ?>
-            <div class="error"><?php echo $error; ?></div>
+            <div class="error" role="alert"><?php echo htmlspecialchars($error); ?></div>
         <?php endif; ?>
         
         <?php if ($success): ?>
             <div class="success register-success">
-                Sie wurden der Mannschaft erfolgreich hinzugefügt bzw. sind bereits Mitglied.
+                Du bist jetzt Mitglied dieser Mannschaft (oder warst es schon).
             </div>
             <a href="games.php?hash=<?php echo htmlspecialchars($loggedInPlayer['hash']); ?>" class="btn-add register-link-btn">Zu den Spielen</a>
         <?php else: ?>
             <?php if (!empty($selectablePlayers)): ?>
-                <p>Wählen Sie einen bestehenden Spieler aus der Mannschaft:</p>
+                <p>Bist du schon dabei? Dann wähle deinen Namen:</p>
                 <div class="register-player-grid">
                     <?php foreach ($selectablePlayers as $p): ?>
                         <form method="POST" class="register-player-form">
                             <?php echo csrfField(); ?>
                             <input type="hidden" name="player_id" value="<?php echo $p['id']; ?>">
-                            <input type="hidden" name="hash" value="<?php echo $team['hash']; ?>">
+                            <input type="hidden" name="hash" value="<?php echo htmlspecialchars($team['hash']); ?>">
                             <button type="submit" class="register-player-btn">
                                 <?php echo htmlspecialchars($p['name']); ?>
                             </button>
                         </form>
                     <?php endforeach; ?>
                 </div>
-                <p>Oder als neuer Spieler anmelden:</p>
+                <p>Noch nicht in der Liste? Dann melde dich mit deinem Namen neu an:</p>
             <?php else: ?>
-                <p>Willkommen! Bitte geben Sie Ihren Namen ein, um sich für die Mannschaft anzumelden.</p>
+                <p>Willkommen! Gib deinen Namen ein, um dich für die Mannschaft anzumelden.</p>
             <?php endif; ?>
 
             <form method="POST">
                 <?php echo csrfField(); ?>
                 <input type="hidden" name="hash" value="<?php echo htmlspecialchars($team['hash']); ?>">
-                <input type="text" name="name" placeholder="Dein Name" required class="register-input">
+                <input type="text" name="name" placeholder="Dein Name" aria-label="Dein Name" required class="register-input" autocomplete="name">
                 <button type="submit" class="btn-add register-submit">Anmelden</button>
             </form>
         <?php endif; ?>

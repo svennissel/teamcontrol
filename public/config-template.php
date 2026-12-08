@@ -61,7 +61,10 @@ const DATABASE_PASSWORD = '{DATABASE_PASSWORD}';
 const CSRF_ENCRYPTION_KEY = '{CSRF_ENCRYPTION_KEY}';
 
 /**
- * Maximale Anzahl der angezeigten Trainings (wöchentliche Wiederholungen)
+ * Maximale Anzahl der angezeigten Trainings (wöchentliche Wiederholungen) – Standardwert
+ *
+ * Der Vereinsadmin kann den Wert unter Admin → Konfiguration ändern; dieser Eintrag gilt nur, solange dort nichts
+ * gespeichert ist.
  *
  * Dieser Wert bestimmt, wie viele zukünftige Trainingstermine für jedes
  * wöchentlich wiederkehrende Training generiert und angezeigt werden.
@@ -95,5 +98,15 @@ const TRAINING_DISPLAY_COUNT = 10;
  * @var int
  */
 const COOKIE_LIFETIME = 31536000;
+
+/**
+ * Zeitzone für alle Datums- und Zeitangaben
+ *
+ * PHP und Datenbank rechnen in dieser Zeitzone (siehe includes/db.php). Fehlt der Eintrag in einer älteren
+ * config.php, gilt Europe/Berlin.
+ *
+ * @var string
+ */
+const TIMEZONE = 'Europe/Berlin';
 
 

@@ -48,6 +48,7 @@ test.describe('Training-Seite Tests', () => {
 
     // Zusage
     await updatedTrainingCard.locator('button[value="yes"]').click();
+    await expect(updatedTrainingCard.locator('button[value="yes"]')).toHaveClass(/active/);
     await updatedTrainingCard.locator('.btn-attendance').click();
     await expect(page.locator('#attendanceModal')).toBeVisible();
     await expect(page.locator('#list-yes')).toContainText(testPlayerName);
@@ -55,15 +56,20 @@ test.describe('Training-Seite Tests', () => {
 
     // Absage
     await updatedTrainingCard.locator('button[value="no"]').click();
+    await expect(updatedTrainingCard.locator('button[value="no"]')).toHaveClass(/active/);
     await updatedTrainingCard.locator('.btn-attendance').click();
     await expect(page.locator('#list-no')).toContainText(testPlayerName);
     await page.click('#attendanceModal .close');
 
     // Vielleicht
     await updatedTrainingCard.locator('button[value="maybe"]').click();
+    await expect(updatedTrainingCard.locator('button[value="maybe"]')).toHaveClass(/active/);
     await updatedTrainingCard.locator('.btn-attendance').click();
     await expect(page.locator('#list-maybe')).toContainText(testPlayerName);
     await page.click('#attendanceModal .close');
+
+    // Schließen springt per history.back() zurück; erst danach weiter navigieren, sonst bricht goto ab
+    await page.waitForFunction(() => !(history.state && history.state.modalId));
 
     // 5. Training löschen (als Admin)
     await page.goto(`login.php?hash=${testHash}`);
@@ -142,6 +148,8 @@ test.describe('Training-Seite Tests', () => {
     await page.click('#attendanceModal .close');
 
     // 8. Nach Reload prüfen, dass die Abstimmungen erhalten bleiben
+    // Schließen springt per history.back() zurück; erst danach neu laden, sonst bricht der Reload ab
+    await page.waitForFunction(() => !(history.state && history.state.modalId));
     await page.reload();
     const reloadedCards = page.locator('.event-card', { hasText: testTime });
     await expect(reloadedCards.nth(0).locator('button[value="yes"]')).toHaveClass(/active/);

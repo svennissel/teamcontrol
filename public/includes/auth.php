@@ -14,6 +14,25 @@ function isSecureServer() : bool {
 
 
 
+/**
+ * Sicherheits-Header für alle Seiten: keine Einbettung in fremde Seiten, kein Raten des Dateityps, der Login-Hash
+ * in URLs wird nicht als Referrer an fremde Seiten (z. B. Google Maps) weitergegeben.
+ */
+function sendSecurityHeaders(): void {
+    if (headers_sent()) {
+        return;
+    }
+    header_remove('X-Powered-By');
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: DENY');
+    header('Referrer-Policy: same-origin');
+    header("Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'");
+    if (isSecureServer()) {
+        header('Strict-Transport-Security: max-age=31536000');
+    }
+}
+sendSecurityHeaders();
+
 session_start([
     'cookie_lifetime' => COOKIE_LIFETIME,
     'cookie_httponly' => true,
@@ -32,6 +51,7 @@ function getLoginHash() {
 
 function isClubAdmin(): bool {
     global $pdo;
+    if (!isLoggedIn()) return false;
 
     $twoMinutes = 120;
     if(isset($_SESSION['isClubAdmin']) && isset($_SESSION['isClubAdmin_update']) && $_SESSION['isClubAdmin_update'] + $twoMinutes > time() ) {
@@ -46,22 +66,25 @@ function isClubAdmin(): bool {
     return $_SESSION['isClubAdmin'];
 }
 
+/**
+ * Ist $playerId Admin der Mannschaft (oder Vereinsadmin)? Prüft den übergebenen Spieler selbst und nicht die
+ * Session – Aktionen funktionieren so auch, wenn die Session abgelaufen ist und der Hash per POST kommt.
+ */
 function isTeamAdmin($teamId, $playerId): bool {
     global $pdo;
-    if (isClubAdmin()) return true;
-
-    $stmt = $pdo->prepare("SELECT 1 FROM team_players WHERE team_id = ? AND player_id = ? AND isTeamAdmin = TRUE");
+    $stmt = $pdo->prepare("SELECT 1 FROM players p
+                           LEFT JOIN team_players tp ON tp.player_id = p.id AND tp.team_id = ? AND tp.isTeamAdmin = TRUE
+                           WHERE p.id = ? AND (p.is_club_admin = TRUE OR tp.player_id IS NOT NULL)");
     $stmt->execute([$teamId, $playerId]);
     return (bool)$stmt->fetch();
 }
 
+/** Ist $player_id in irgendeiner Mannschaft Admin (oder Vereinsadmin)? */
 function isAnyTeamAdmin($player_id) {
     global $pdo;
-    if (isClubAdmin()) return true;
-    if (!isLoggedIn()) return false;
-
-
-    $stmt = $pdo->prepare("SELECT 1 FROM team_players WHERE player_id = ? AND isTeamAdmin = TRUE");
+    $stmt = $pdo->prepare("SELECT 1 FROM players p
+                           LEFT JOIN team_players tp ON tp.player_id = p.id AND tp.isTeamAdmin = TRUE
+                           WHERE p.id = ? AND (p.is_club_admin = TRUE OR tp.player_id IS NOT NULL)");
     $stmt->execute([$player_id]);
     return (bool)$stmt->fetch();
 }
@@ -124,11 +147,14 @@ function validateCsrfToken(?string $token): bool {
     if ($decoded === false)
         return false;
 
-    $parts = explode('::', $decoded, 2);
-    if (count($parts) !== 2)
+    // Aufbau: IV (feste Länge, binär) . '::' . verschlüsselter Text. Nicht an '::' zerlegen – der zufällige IV kann
+    // selbst '::' enthalten.
+    $ivLength = openssl_cipher_iv_length($cipher);
+    if (strlen($decoded) <= $ivLength + 2 || substr($decoded, $ivLength, 2) !== '::')
         return false;
 
-    [$iv, $encrypted] = $parts;
+    $iv = substr($decoded, 0, $ivLength);
+    $encrypted = substr($decoded, $ivLength + 2);
     $decrypted = openssl_decrypt($encrypted, $cipher, CSRF_ENCRYPTION_KEY, 0, $iv);
     if ($decrypted === false)
         return false;

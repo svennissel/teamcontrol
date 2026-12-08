@@ -62,6 +62,7 @@ test.describe('Spiele-Seite Tests', () => {
 
     // Zusage
     await updatedMatchCard.locator('button[value="yes"]').click();
+    await expect(updatedMatchCard.locator('button[value="yes"]')).toHaveClass(/active/);
     await updatedMatchCard.locator('.btn-attendance').click();
     await expect(page.locator('#attendanceModal')).toBeVisible();
     await expect(page.locator('#list-yes')).toContainText(testPlayerName);
@@ -69,15 +70,20 @@ test.describe('Spiele-Seite Tests', () => {
 
     // Absage
     await updatedMatchCard.locator('button[value="no"]').click();
+    await expect(updatedMatchCard.locator('button[value="no"]')).toHaveClass(/active/);
     await updatedMatchCard.locator('.btn-attendance').click();
     await expect(page.locator('#list-no')).toContainText(testPlayerName);
     await page.click('#attendanceModal .close');
 
     // Vielleicht
     await updatedMatchCard.locator('button[value="maybe"]').click();
+    await expect(updatedMatchCard.locator('button[value="maybe"]')).toHaveClass(/active/);
     await updatedMatchCard.locator('.btn-attendance').click();
     await expect(page.locator('#list-maybe')).toContainText(testPlayerName);
     await page.click('#attendanceModal .close');
+
+    // Schließen springt per history.back() zurück; erst danach weiter navigieren, sonst bricht goto ab
+    await page.waitForFunction(() => !(history.state && history.state.modalId));
 
     // 4. Spiel löschen (als Admin)
     await page.goto(`login.php?hash=${testHash}`);

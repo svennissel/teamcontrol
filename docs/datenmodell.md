@@ -24,7 +24,7 @@ players ──< team_players >── teams
 | `training_teams` | Training ↔ Mannschaft | PK (`training_id`, `team_id`); kein Eintrag = für alle sichtbar |
 | `attendance` | Abstimmungen | `player_id`, `event_type` (`match`/`training`), `event_id`, `status` (`yes`/`no`/`maybe`), `occurrence_date` (Serientermin), eindeutig je Spieler/Termin |
 | `voter_permissions` | Stellvertreter | PK (`voter_id`, `player_id`): `voter_id` darf für `player_id` abstimmen |
-| `meta_info` | Schlüssel/Wert | `version` = Schema-Version (derzeit `1`) |
+| `meta_info` | Schlüssel/Wert | `version` = Schema-Version (derzeit `1`); `setting_…` = Einstellungen aus Admin → Konfiguration (fehlt ein Eintrag, gilt der Standard) |
 
 ## Trainings im Detail
 

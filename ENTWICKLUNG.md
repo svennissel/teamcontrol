@@ -64,6 +64,7 @@ nicht root). PHP-Änderungen sind sofort wirksam, es gibt keinen Build-Schritt.
 | E2E in ausgewählten Browsern | `./dev.sh e2e-browser firefox safari-mobile -- --grep "Abstimmung"` |
 | Nur den Installer-Test | `./dev.sh e2e-browser installer` |
 | Reste abgebrochener E2E-Läufe entfernen | `./dev.sh e2e-stop` |
+| Screenshots der Hilfe erneuern | `./dev.sh help-screenshots` |
 
 **E2E-Umgebung**: Jeder Browser wird in 2 Teile aufgeteilt (Playwright `--shard`, ändern mit `E2E_SHARDS=<n>`;
 bei einzelnen Specs wird nicht aufgeteilt). Jeder Teil bekommt ein eigenes Compose-Projekt
@@ -88,6 +89,13 @@ veralten. Jeder Browser startet mit einer frischen Datenbank.
 **Installer-Test** (`tests/e2e/installer/`, Playwright-Projekt `installer`): eigene Umgebung mit einer Kopie von
 `public/` ohne `config.php` (`var/installer/public`) und leerer Datenbank (`docker-compose.installer.yml`). Die
 anderen Projekte ignorieren diesen Ordner.
+
+**Screenshots der Hilfe** (`tests/e2e/help/`, Playwright-Projekt `help`): kein Test, sondern erzeugt die Bilder in
+`public/help/screenshots/` neu (`./dev.sh help-screenshots`, z. B. nach Änderungen an der Oberfläche). Eigene
+Umgebung (`docker-compose.help.yml`) mit den Vorlagedaten aus `tests/e2e/help/seed.sql` (Mannschaft „Hobby Mixed“,
+10 ausgedachte Spieler, Termine relativ zum Datum) und dem Logo aus `tests/e2e/help/uploads/`. Aufgenommen wird als
+Smartphone (390 px, doppelte Auflösung), gespeichert als WebP. Neue Bilder: Schritt in
+`tests/e2e/help/screenshots.spec.ts` ergänzen und in `public/help/index.html` einbinden. Läuft nicht in `check`.
 
 Ergebnisse je Teil: `playwright-report/<id>/index.html`, Screenshots/Traces in `test-results/<id>/`, die
 Konsolenausgabe in `var/e2e/<id>.log` (`<id>` = z. B. `firefox-2`).
@@ -151,8 +159,9 @@ entpacken, DocumentRoot auf den entpackten Ordner setzen; ohne `config.php` star
 ./dev.sh publish
 ```
 
-Fragt, ob eine neue Versionsnummer vergeben werden soll (Vorschlag: Patch-Version + 1, wird im Footer eingetragen),
-und kopiert dann den Inhalt von `public/` per `rsync` über SSH nach `hb02@hb02.de:/var/www/vhosts/hb02.de/httpdocs/`.
+Warnt zuerst vor nicht committeten Änderungen und fragt, ob eine neue Versionsnummer vergeben werden soll
+(Vorschlag: Patch-Version + 1). Die Version wird erst nach der letzten Rückfrage im Footer eingetragen; bei Abbruch
+bleibt nichts geändert. Danach kopiert der Befehl den Inhalt von `public/` per `rsync` über SSH nach `hb02@hb02.de:/var/www/vhosts/hb02.de/httpdocs/`.
 `config.php` und `uploads/` werden nicht übertragen, die Dateien auf dem Server bleiben also erhalten. Dateien, die
 lokal gelöscht wurden, bleiben auf dem Server liegen und müssen dort von Hand entfernt werden. Voraussetzung: `rsync`
 lokal und auf dem Server sowie ein SSH-Zugang (am besten per Schlüssel). Ein anderes Ziel lässt sich in `.env` über

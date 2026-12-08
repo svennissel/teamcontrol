@@ -11,7 +11,6 @@
         renderAddPlayerModal($teams ?? [], $player_id ?? 0);
         renderEditPlayerModal($teams ?? [], $player_id ?? 0);
         renderAddMatchModal($teams ?? []);
-        renderImportMatchModal($teams ?? []);
         renderAddTrainingModal($teams ?? []);
         renderEditMatchModal($teams ?? []);
         renderEditTrainingModal($teams ?? []);
@@ -25,43 +24,115 @@
 
     <div id="voteTargetMenu" class="vote-target-menu" aria-hidden="true"></div>
 
-    <div id="qrCodeModal" class="modal">
+    <dialog id="qrCodeModal" class="modal" aria-labelledby="qrCodeTitle">
         <div class="modal-content" style="text-align:center;">
-            <span class="close" onclick="closeModal('qrCodeModal')">&times;</span>
+            <button type="button" class="close" onclick="closeModal('qrCodeModal')" aria-label="Schließen">&times;</button>
             <h2 id="qrCodeTitle">QR-Code</h2>
             <div id="qrCodeContainer" style="display:flex;justify-content:center;"></div>
         </div>
-    </div>
+    </dialog>
 
     <script src="<?= assetUrl('js/qrcode.min.js') ?>"></script>
     <script>
         const csrfToken = <?php echo json_encode(generateCsrfToken()); ?>;
         const playerHash = localStorage.getItem('playerHash') || '';
-        function openModal(modalId) {
+
+        // --- Meldungen -----------------------------------------------------------------------------
+        // Kurze Meldung unten auf der Seite (role="status"). Liegt ein Dialog offen, erscheint sie darin,
+        // weil der Rest der Seite dann verdeckt ist.
+        function showToast(message, type = 'success') {
+            let container = document.getElementById('toastContainer');
+            const openDialog = document.querySelector('dialog[open]');
+            if (openDialog) {
+                container = openDialog.querySelector('.toast-container') || openDialog.appendChild(Object.assign(
+                    document.createElement('div'), { className: 'toast-container', role: 'status' }));
+                container.setAttribute('aria-live', 'polite');
+            }
+            if (!container) return;
+            const toast = document.createElement('div');
+            toast.className = 'toast toast-' + (type === 'error' ? 'error' : 'success');
+            toast.textContent = message;
+            container.appendChild(toast);
+            scheduleToastRemoval(toast);
+        }
+
+        function scheduleToastRemoval(toast) {
+            const remove = () => toast.remove();
+            toast.addEventListener('click', remove);
+            setTimeout(remove, toast.classList.contains('toast-error') ? 8000 : 4000);
+        }
+        document.querySelectorAll('#toastContainer .toast').forEach(scheduleToastRemoval);
+
+        // Schickt eine Aktion per AJAX an action.php. Liefert die JSON-Antwort oder wirft einen Fehler mit
+        // verständlicher Meldung. Ist die Anmeldung abgelaufen, geht es zur Login-Seite.
+        async function postAction(body) {
+            let response;
+            try {
+                response = await fetch('action.php', {
+                    method: 'POST',
+                    body: body,
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+            } catch (error) {
+                throw new Error('Keine Verbindung zum Server. Bitte prüfe deine Internetverbindung.');
+            }
+            if (response.status === 401) {
+                window.location.href = 'login.php';
+                throw new Error('Bitte melde dich erneut an.');
+            }
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (error) {
+                data = null;
+            }
+            if (!response.ok || !data) {
+                throw new Error('Das hat nicht geklappt. Bitte lade die Seite neu und versuche es noch einmal.');
+            }
+            if (data.success === false) {
+                throw new Error(data.error || 'Das hat nicht geklappt.');
+            }
+            return data;
+        }
+
+        // --- Dialoge ------------------------------------------------------------------------------
+        // Native <dialog>: Fokus bleibt im Dialog, Escape schließt. Der Zurück-Knopf des Handys schließt
+        // den Dialog statt die Seite zu verlassen (Eintrag in der Browser-History).
+        function openModal(modalId, useHistory = true) {
             const modal = document.getElementById(modalId);
-            if (modal) {
-                modal.style.display = 'block';
+            if (!modal || modal.open) return;
+            modal.showModal();
+            if (useHistory) {
                 history.pushState({ modalId: modalId }, "");
             }
         }
 
         function closeModal(modalId, fromHistory = false) {
             const modal = document.getElementById(modalId);
-            if (modal) {
-                modal.style.display = 'none';
-                if (!fromHistory && history.state && history.state.modalId === modalId) {
-                    history.back();
-                }
-            }
+            if (!modal || !modal.open) return;
+            modal.dataset.closedByHistory = fromHistory ? '1' : '';
+            modal.close();
         }
 
-        window.onpopstate = function(event) {
-            // Alle Modale schließen
-            document.querySelectorAll('.modal').forEach(modal => {
-                closeModal(modal.id, true);
+        document.querySelectorAll('dialog.modal').forEach(modal => {
+            modal.addEventListener('close', () => {
+                const fromHistory = modal.dataset.closedByHistory === '1';
+                modal.dataset.closedByHistory = '';
+                if (!fromHistory && history.state && history.state.modalId === modal.id) {
+                    history.back();
+                }
             });
+            // Klick neben den Inhalt (auf den abgedunkelten Hintergrund) schließt
+            modal.addEventListener('click', event => {
+                if (event.target === modal) closeModal(modal.id);
+            });
+        });
+
+        window.onpopstate = function() {
+            document.querySelectorAll('dialog.modal[open]').forEach(modal => closeModal(modal.id, true));
         };
 
+        // --- Teilnehmerliste ------------------------------------------------------------------------
         // voteContext: { voteTargetIds: [id,...], eventType, eventId, occurrenceDate, defaultPlayerId } oder null
         let _currentAttendanceVoteContext = null;
 
@@ -92,8 +163,9 @@
                         btn.type = 'button';
                         btn.className = 'attendance-vote-btn attendance-vote-' + v.status;
                         btn.title = v.title;
-                        btn.innerHTML = '<i class="fa-solid ' + v.icon + '"></i>';
-                        btn.addEventListener('click', () => attendanceVote(entry.player_id, v.status, li));
+                        btn.setAttribute('aria-label', v.title + ' für ' + entry.name);
+                        btn.innerHTML = '<i class="fa-solid ' + v.icon + '" aria-hidden="true"></i>';
+                        btn.addEventListener('click', () => attendanceVote(entry.player_id, v.status, btnGroup));
                         btnGroup.appendChild(btn);
                     });
                     li.appendChild(btnGroup);
@@ -111,7 +183,23 @@
             openModal('attendanceModal');
         }
 
-        async function attendanceVote(playerId, status, liElement) {
+        // Teilnehmerliste öffnen: Daten stehen als JSON in data-attendance / data-vote-context
+        document.addEventListener('click', function(event) {
+            const btn = event.target.closest('.btn-attendance');
+            if (!btn) return;
+            const attendance = JSON.parse(btn.dataset.attendance || '[]');
+            const context = btn.dataset.voteContext ? JSON.parse(btn.dataset.voteContext) : null;
+            showAttendance(attendance, btn.dataset.attendanceTitle || 'Teilnehmerliste', context);
+        });
+
+        function setBusy(buttons, busy) {
+            buttons.forEach(btn => {
+                btn.disabled = busy;
+                btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+            });
+        }
+
+        async function attendanceVote(playerId, status, btnGroup) {
             const ctx = _currentAttendanceVoteContext;
             if (!ctx) return;
             const formData = new FormData();
@@ -123,58 +211,51 @@
             formData.append('csrf_token', csrfToken);
             formData.append('hash', playerHash);
             if (ctx.occurrenceDate) formData.append('occurrence_date', ctx.occurrenceDate);
+            const buttons = btnGroup ? btnGroup.querySelectorAll('button') : [];
+            setBusy(buttons, true);
             try {
-                const response = await fetch('action.php', {
-                    method: 'POST',
-                    body: formData,
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
-                });
-                if (response.ok) {
-                    const data = await response.json();
-                    if (data.success && data.attendance) {
-                        // Modal mit neuen Daten aktualisieren
-                        const title = document.getElementById('attendanceModalTitle').innerText;
-                        showAttendance(data.attendance, title, ctx);
-                        // Auch den Attendance-Button auf der Karte aktualisieren
-                        updateCardAttendanceButton(ctx, data);
-                    }
-                }
+                const data = await postAction(formData);
+                // Liste mit neuen Daten aktualisieren
+                const title = document.getElementById('attendanceModalTitle').innerText;
+                showAttendance(data.attendance, title, ctx);
+                updateCardAttendanceButton(ctx, data, String(playerId) === String(ctx.defaultPlayerId) ? status : null);
             } catch (error) {
-                console.error('Error voting from attendance:', error);
+                showToast(error.message, 'error');
+                setBusy(buttons, false);
             }
         }
 
-        function updateCardAttendanceButton(ctx, data) {
-            // Finde die vote-form auf der Karte und aktualisiere counts + attendance-btn
-            const forms = document.querySelectorAll('.vote-form');
-            forms.forEach(form => {
+        // Zähler, eigenen Status und die Daten der Teilnehmerliste auf der Karte aktualisieren
+        function updateCardAttendanceButton(ctx, data, ownStatus) {
+            document.querySelectorAll('.vote-form').forEach(form => {
                 const eventIdInput = form.querySelector('input[name="event_id"]');
                 const eventTypeInput = form.querySelector('input[name="event_type"]');
                 const occurrenceDateInput = form.querySelector('input[name="occurrence_date"]');
                 if (!eventIdInput || !eventTypeInput) return;
                 const formOccurrence = occurrenceDateInput ? occurrenceDateInput.value : '';
-                const ctxOccurrence = ctx.occurrenceDate || '';
-                if (eventIdInput.value === String(ctx.eventId) && eventTypeInput.value === ctx.eventType && formOccurrence === ctxOccurrence) {
-                    // Counts aktualisieren
-                    if (data.counts) {
-                        form.querySelectorAll('button[type="submit"]').forEach(btn => {
-                            if (data.counts[btn.value] !== undefined) {
-                                const countSpan = btn.querySelector('.count');
-                                if (countSpan) countSpan.textContent = data.counts[btn.value];
-                            }
-                        });
-                    }
-                    // Attendance-Button aktualisieren
-                    if (data.attendance) {
-                        const voteButtonsDiv = form.closest('.vote-buttons');
-                        const attendanceBtn = voteButtonsDiv ? voteButtonsDiv.querySelector('.btn-attendance') : null;
-                        if (attendanceBtn) {
-                            const title = attendanceBtn.dataset.attendanceTitle || 'Teilnehmerliste';
-                            attendanceBtn.setAttribute('onclick', `showAttendance(${JSON.stringify(data.attendance)}, "${title}", ${JSON.stringify(ctx)})`);
-                        }
-                    }
+                if (eventIdInput.value !== String(ctx.eventId) || eventTypeInput.value !== ctx.eventType
+                    || formOccurrence !== (ctx.occurrenceDate || '')) return;
+                updateVoteForm(form, data, ownStatus);
+            });
+        }
+
+        function updateVoteForm(form, data, ownStatus) {
+            form.querySelectorAll('button[type="submit"]').forEach(btn => {
+                if (ownStatus) {
+                    const active = btn.value === ownStatus;
+                    btn.classList.toggle('active', active);
+                    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+                }
+                const countSpan = btn.querySelector('.count');
+                if (countSpan && data.counts && data.counts[btn.value] !== undefined) {
+                    countSpan.textContent = data.counts[btn.value];
                 }
             });
+            const voteButtonsDiv = form.closest('.vote-buttons');
+            const attendanceBtn = voteButtonsDiv ? voteButtonsDiv.querySelector('.btn-attendance') : null;
+            if (attendanceBtn && data.attendance) {
+                attendanceBtn.dataset.attendance = JSON.stringify(data.attendance);
+            }
         }
 
         async function performVote(form, status) {
@@ -182,67 +263,35 @@
             formData.append('status', status);
             if (!formData.has('csrf_token')) formData.append('csrf_token', csrfToken);
             if (!formData.has('hash')) formData.append('hash', playerHash);
+            const targetInput = form.querySelector('input[name="target_player_id"]');
+            const defaultPlayerId = form.dataset.defaultPlayerId;
+            const votedForSelf = !targetInput || !defaultPlayerId || targetInput.value === defaultPlayerId;
+            const buttons = form.querySelectorAll('button[type="submit"]');
+            setBusy(buttons, true);
             try {
-                const response = await fetch('action.php', {
-                    method: 'POST',
-                    body: formData,
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
-                });
-                if (response.ok) {
-                    const data = await response.json();
-                    if (data.success) {
-                        console.info('Vote successful: ', JSON.stringify(data));
-                        const targetInput = form.querySelector('input[name="target_player_id"]');
-                        const defaultPlayerId = form.dataset.defaultPlayerId;
-                        const votedForSelf = !targetInput || !defaultPlayerId || targetInput.value === defaultPlayerId;
-                        const buttons = form.querySelectorAll('button[type="submit"]');
-                        buttons.forEach(btn => {
-                            if (votedForSelf) {
-                                if (btn.value === status) btn.classList.add('active');
-                                else btn.classList.remove('active');
-                            }
-                            if (data.counts[btn.value] !== undefined) {
-                                const countSpan = btn.querySelector('.count');
-                                if (countSpan) countSpan.textContent = data.counts[btn.value];
-                            }
-                        });
-                        // Reset target_player_id back to self after voting for someone else
-                        if (targetInput && defaultPlayerId) {
-                            targetInput.value = defaultPlayerId;
-                        }
-                        const voteButtonsDiv = form.closest('.vote-buttons');
-                        const attendanceBtn = voteButtonsDiv ? voteButtonsDiv.querySelector('.btn-attendance') : null;
-                        if (attendanceBtn) {
-                            const title = attendanceBtn.dataset.attendanceTitle || 'Teilnehmerliste';
-                            // Preserve voteContext if present
-                            const originalOnclick = attendanceBtn.getAttribute('onclick');
-                            const ctxMatch = originalOnclick ? originalOnclick.match(/,\s*"[^"]+"\s*,\s*(\{.*\})\s*\)/) : null;
-                            const ctxArg = ctxMatch ? ', ' + ctxMatch[1] : '';
-                            attendanceBtn.setAttribute('onclick', `showAttendance(${JSON.stringify(data.attendance)}, "${title}"${ctxArg})`);
-                        }
-                    }
+                const data = await postAction(formData);
+                updateVoteForm(form, data, votedForSelf ? status : null);
+                if (!votedForSelf) {
+                    showToast('Abstimmung gespeichert.');
                 }
             } catch (error) {
-                console.error('Error voting:' , error);
-                // Im Fehlerfall laden wir die Seite neu als Fallback, falls das Problem persistent ist
-                // Aber der User will eigentlich KEINE Weiterleitung.
-                // form.submit(); // Wir entfernen das automatische Absenden im Fehlerfall um die Weiterleitung zu vermeiden
+                showToast(error.message, 'error');
+            } finally {
+                setBusy(buttons, false);
+                // Nach dem Abstimmen für jemand anderen wieder für sich selbst abstimmen
+                if (targetInput && defaultPlayerId) {
+                    targetInput.value = defaultPlayerId;
+                }
             }
         }
 
         async function handleVote(event) {
             event.preventDefault();
             const form = event.currentTarget;
-
-            // Zuverlässigere Methode um den Status zu bekommen, falls event.submitter nicht existiert
-            let status = event.submitter ? event.submitter.value : null;
-
-            // Falls handleVote anders aufgerufen wurde (nicht über submitter), suchen wir den aktiven Button
+            const status = event.submitter ? event.submitter.value : null;
             if (!status) {
-                // Das ist ein Fallback, falls der Browser event.submitter nicht unterstützt
-                return; // Ohne Status können wir nichts tun
+                return; // Ohne Status (Browser ohne event.submitter) können wir nichts tun
             }
-
             await performVote(form, status);
         }
 
@@ -310,66 +359,67 @@
             }
         }
 
+        // --- ICS-Import ---------------------------------------------------------------------------
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
         function createIcsPreviewRow(match, index) {
-            return `<div class="ics-match-row">
+            const id = 'ics_' + index + '_';
+            const importChecked = !match.exists;
+            return `<div class="ics-match-row${importChecked ? '' : ' ics-match-skipped'}">
                 <input type="hidden" name="matches[${index}][is_home_game]" value="${match.is_home_game ? '1' : '0'}" class="ics-is-home-input">
-                <div class="form-row">
-                    <div>
-                        <label>Datum:</label>
-                        <input type="date" name="matches[${index}][match_date]" value="${match.match_date || ''}" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div>
-                        <label>Startzeit:</label>
-                        <input type="time" name="matches[${index}][start_time]" value="${match.start_time || ''}" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div>
-                        <label>Treffen:</label>
-                        <input type="time" name="matches[${index}][meeting_time]" value="${match.meeting_time || ''}">
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div>
-                        <label>Gegner:</label>
-                        <input type="text" name="matches[${index}][opponent]" value="${match.opponent || ''}" required>
-                    </div>
-                </div>
-                <div class="form-row">
-                    <div>
-                        <label>Heimspiel:</label>
-                        <input type="checkbox" class="ics-home-check" ${match.is_home_game ? 'checked' : ''}>
-                    </div>
-                </div>
-                <div class="form-row ics-location-wrap ${match.is_home_game ? 'ics-location-hidden' : ''}">
-                    <div>
-                        <label>Anschrift (für Auswärtsspiele):</label>
-                        <input type="text" name="matches[${index}][location]" value="${match.location || ''}" placeholder="Straße, PLZ Ort">
-                    </div>
-                </div>
+                <input type="hidden" name="matches[${index}][import]" value="${importChecked ? '1' : '0'}" class="ics-import-input">
+                <label class="ics-import-label"><input type="checkbox" class="ics-import-check" ${importChecked ? 'checked' : ''}> Übernehmen</label>
+                ${match.exists ? '<p class="ics-match-hint">Dieses Spiel gibt es schon – es wird nicht noch einmal angelegt.</p>' : ''}
+                <div class="form-row"><div>
+                    <label for="${id}date">Datum:</label>
+                    <input type="date" id="${id}date" name="matches[${index}][match_date]" value="${escapeHtml(match.match_date)}" required>
+                </div></div>
+                <div class="form-row"><div>
+                    <label for="${id}start">Startzeit:</label>
+                    <input type="time" id="${id}start" name="matches[${index}][start_time]" value="${escapeHtml(match.start_time)}" required>
+                </div></div>
+                <div class="form-row"><div>
+                    <label for="${id}meeting">Treffen:</label>
+                    <input type="time" id="${id}meeting" name="matches[${index}][meeting_time]" value="${escapeHtml(match.meeting_time)}">
+                </div></div>
+                <div class="form-row"><div>
+                    <label for="${id}opponent">Gegner:</label>
+                    <input type="text" id="${id}opponent" name="matches[${index}][opponent]" value="${escapeHtml(match.opponent)}" required>
+                </div></div>
+                <div class="form-row"><div>
+                    <label for="${id}home">Heimspiel:</label>
+                    <input type="checkbox" id="${id}home" class="ics-home-check" ${match.is_home_game ? 'checked' : ''}>
+                </div></div>
+                <div class="form-row ics-location-wrap ${match.is_home_game ? 'ics-location-hidden' : ''}"><div>
+                    <label for="${id}location">Anschrift (für Auswärtsspiele):</label>
+                    <input type="text" id="${id}location" name="matches[${index}][location]" value="${escapeHtml(match.location)}" placeholder="Straße, PLZ Ort">
+                </div></div>
             </div>`;
         }
 
-        function filterEvents(teamClass, btn) {
-            // Filter Buttons Status aktualisieren
-            const buttons = document.querySelectorAll('.filter-btn');
-            buttons.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
+        // Abgewählte Zeilen: Felder nicht mehr Pflicht und ausgegraut, beim Import übersprungen
+        function setIcsRowImport(row, enabled) {
+            row.querySelector('.ics-import-input').value = enabled ? '1' : '0';
+            row.classList.toggle('ics-match-skipped', !enabled);
+            row.querySelectorAll('input[required], input[data-required]').forEach(input => {
+                input.required = enabled;
+                input.dataset.required = '1';
+            });
+        }
 
-            // Event-Cards filtern
-            const cards = document.querySelectorAll('.event-card');
-            cards.forEach(card => {
-                if (teamClass === 'all') {
-                    card.style.display = 'block';
-                } else {
-                    if (card.classList.contains(teamClass)) {
-                        card.style.display = 'block';
-                    } else {
-                        card.style.display = 'none';
-                    }
-                }
+        function filterEvents(teamClass, btn) {
+            const buttons = document.querySelectorAll('.filter-btn');
+            buttons.forEach(b => {
+                b.classList.remove('active');
+                b.setAttribute('aria-pressed', 'false');
+            });
+            btn.classList.add('active');
+            btn.setAttribute('aria-pressed', 'true');
+
+            document.querySelectorAll('.event-card').forEach(card => {
+                card.style.display = (teamClass === 'all' || card.classList.contains(teamClass)) ? 'block' : 'none';
             });
         }
 
@@ -413,40 +463,39 @@
                     }
 
                     previewButton.disabled = true;
-                    previewButton.textContent = 'Lade...';
+                    previewButton.textContent = 'Lade …';
 
                     try {
-                        const payload = new URLSearchParams();
+                        const payload = new FormData();
                         payload.set('csrf_token', csrfToken);
+                        payload.set('hash', playerHash);
                         payload.set('action', 'preview_ics_matches');
                         payload.set('team_id', teamId);
                         payload.set('ics_url', icsUrl);
-
-                        const response = await fetch('action.php', {
-                            method: 'POST',
-                            headers: {
-                                'X-Requested-With': 'XMLHttpRequest',
-                                'Content-Type': 'application/x-www-form-urlencoded'
-                            },
-                            body: payload.toString()
-                        });
-                        const result = await response.json();
-
-                        if (!result.success) {
-                            throw new Error(result.error || 'Import-Vorschau konnte nicht geladen werden.');
-                        }
+                        const result = await postAction(payload);
 
                         if (!Array.isArray(result.matches) || result.matches.length === 0) {
-                            previewMessage.textContent = 'Es wurden keine importierbaren Spiele gefunden.';
+                            previewMessage.textContent = 'Es wurden keine kommenden Spiele gefunden.';
                             previewMessage.className = 'ics-preview-message';
                             previewMessage.style.display = 'block';
                             return;
                         }
 
+                        previewMessage.textContent = result.matches.length + ' kommende Spiele gefunden. Abgewählte Spiele werden nicht übernommen.';
+                        previewMessage.className = 'ics-preview-message';
+                        previewMessage.style.display = 'block';
                         previewContainer.innerHTML = result.matches.map((match, index) => createIcsPreviewRow(match, index)).join('');
                         previewContainer.style.display = 'block';
                         submitIcsImportBtn.style.display = 'inline-flex';
+                        previewContainer.querySelectorAll('.ics-match-row').forEach(row => {
+                            setIcsRowImport(row, row.querySelector('.ics-import-check').checked);
+                        });
 
+                        previewContainer.querySelectorAll('.ics-import-check').forEach(check => {
+                            check.addEventListener('change', function() {
+                                setIcsRowImport(check.closest('.ics-match-row'), check.checked);
+                            });
+                        });
                         previewContainer.querySelectorAll('.ics-home-check').forEach(check => {
                             check.addEventListener('change', function() {
                                 const row = check.closest('.ics-match-row');
@@ -642,61 +691,51 @@
             }
         }
 
-        window.onclick = function(event) {
-            if (event.target.className === 'modal') {
-                closeModal(event.target.id);
-            }
-        }
-
-        function confirmDelete(event, message) {
+        // Rückfrage vor dem Löschen bzw. Entfernen. message: vollständiger Text, okLabel: Beschriftung des Knopfs.
+        function confirmDelete(event, message, okLabel = 'Löschen') {
             event.preventDefault();
             const form = event.target;
             document.getElementById('confirmModalMessage').textContent = message;
             document.getElementById('confirmModalButtons').style.display = '';
             document.getElementById('confirmModalSeriesButtons').style.display = 'none';
-            document.getElementById('confirmModal').style.display = 'block';
-            document.getElementById('confirmModalOk').onclick = function() {
+            const okButton = document.getElementById('confirmModalOk');
+            okButton.textContent = okLabel;
+            okButton.onclick = function() {
                 closeConfirmModal();
                 form.removeAttribute('onsubmit');
                 form.submit();
             };
+            // Ohne History-Eintrag: sonst würde history.back() beim Schließen das Absenden stören
+            openModal('confirmModal', false);
         }
 
         function confirmDeleteTraining(event, isWeekly) {
             event.preventDefault();
             const form = event.target;
             if (!isWeekly) {
-                document.getElementById('confirmModalMessage').textContent = 'Soll dieses Training wirklich gelöscht werden?';
-                document.getElementById('confirmModalButtons').style.display = '';
-                document.getElementById('confirmModalSeriesButtons').style.display = 'none';
-                document.getElementById('confirmModal').style.display = 'block';
-                document.getElementById('confirmModalOk').onclick = function() {
-                    closeConfirmModal();
-                    form.removeAttribute('onsubmit');
-                    form.submit();
-                };
-            } else {
-                document.getElementById('confirmModalMessage').textContent = 'Soll nur dieser Termin oder die gesamte Trainingsserie gelöscht werden?';
-                document.getElementById('confirmModalButtons').style.display = 'none';
-                document.getElementById('confirmModalSeriesButtons').style.display = '';
-                document.getElementById('confirmModal').style.display = 'block';
-                document.getElementById('confirmModalDeleteSingle').onclick = function() {
-                    closeConfirmModal();
-                    form.querySelector('input[name="delete_mode"]').value = 'single_occurrence';
-                    form.removeAttribute('onsubmit');
-                    form.submit();
-                };
-                document.getElementById('confirmModalDeleteSeries').onclick = function() {
-                    closeConfirmModal();
-                    form.querySelector('input[name="delete_mode"]').value = 'series';
-                    form.removeAttribute('onsubmit');
-                    form.submit();
-                };
+                confirmDelete(event, 'Soll dieses Training wirklich gelöscht werden? Die Abstimmungen dazu gehen verloren.');
+                return;
             }
+            document.getElementById('confirmModalMessage').textContent = 'Soll nur dieser Termin abgesagt oder die gesamte Trainingsserie gelöscht werden?';
+            document.getElementById('confirmModalButtons').style.display = 'none';
+            document.getElementById('confirmModalSeriesButtons').style.display = '';
+            document.getElementById('confirmModalDeleteSingle').onclick = function() {
+                closeConfirmModal();
+                form.querySelector('input[name="delete_mode"]').value = 'single_occurrence';
+                form.removeAttribute('onsubmit');
+                form.submit();
+            };
+            document.getElementById('confirmModalDeleteSeries').onclick = function() {
+                closeConfirmModal();
+                form.querySelector('input[name="delete_mode"]').value = 'series';
+                form.removeAttribute('onsubmit');
+                form.submit();
+            };
+            openModal('confirmModal', false);
         }
 
         function closeConfirmModal() {
-            document.getElementById('confirmModal').style.display = 'none';
+            closeModal('confirmModal');
         }
 
         function showQrCode(elementId, title) {
@@ -723,31 +762,31 @@
                 const originalTitle = btn.title;
                 btn.innerHTML = '<i class="fa-solid fa-check"></i>';
                 btn.title = 'Kopiert!';
+                showToast('Link kopiert.');
                 setTimeout(() => {
                     btn.innerHTML = '<i class="fa-regular fa-clipboard"></i>';
                     btn.title = originalTitle;
                 }, 2000);
-            });
+            }).catch(() => showToast('Der Link konnte nicht kopiert werden.', 'error'));
         }
 
         function copyLoginLink(hash) {
             const url = window.location.origin + window.location.pathname.replace(/\/[^\/]*$/, '/') + 'login.php?hash=' + hash;
             navigator.clipboard.writeText(url).then(() => {
-            const btn = document.querySelector('.copy-link-btn');
-            const originalContent = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-check"></i>';
-            btn.style.backgroundColor = '#2ecc71';
-            btn.style.borderColor = '#2ecc71';
-            setTimeout(() => {
-            btn.innerHTML = originalContent;
-            btn.style.backgroundColor = '';
-            btn.style.borderColor = '';
-        }, 2000);
-        }).catch(err => {
-            console.error('Fehler beim Kopieren:', err);
-            alert('Fehler beim Kopieren des Links.');
-        });
+                const btn = document.querySelector('.copy-link-btn');
+                const originalContent = btn.innerHTML;
+                btn.innerHTML = '<i class="fa-solid fa-check"></i>';
+                btn.style.backgroundColor = '#2ecc71';
+                btn.style.borderColor = '#2ecc71';
+                showToast('Dein Login-Link wurde kopiert.');
+                setTimeout(() => {
+                    btn.innerHTML = originalContent;
+                    btn.style.backgroundColor = '';
+                    btn.style.borderColor = '';
+                }, 2000);
+            }).catch(() => showToast('Der Link konnte nicht kopiert werden.', 'error'));
         }
+
         // In Spieler-Modals: "Spiele abstimmen" aktiviert automatisch "Spiele anzeigen"
         document.querySelectorAll('input[name^="team_player["]').forEach(function(cb) {
             cb.addEventListener('change', function() {
@@ -763,38 +802,42 @@
             });
         });
 
+        // Rollen in der Mannschaftsliste speichern sofort; bei einem Fehler wird der Haken zurückgesetzt
         document.querySelectorAll('.role-checkbox').forEach(function(cb) {
-            cb.addEventListener('change', function() {
+            cb.addEventListener('change', async function() {
+                const checkbox = this;
                 // Wenn "Spiele abstimmen" aktiviert wird, auch "Spiele anzeigen" aktivieren
-                if (this.dataset.role === 'isMatchPlayer' && this.checked) {
-                    const row = this.closest('.team-player-roles');
-                    if (row) {
-                        const viewerCb = row.querySelector('[data-role="isMatchViewer"]');
-                        if (viewerCb && !viewerCb.checked) {
-                            viewerCb.checked = true;
-                            viewerCb.dispatchEvent(new Event('change'));
-                        }
+                if (checkbox.dataset.role === 'isMatchPlayer' && checkbox.checked) {
+                    const row = checkbox.closest('.team-player-roles');
+                    const viewerCb = row ? row.querySelector('[data-role="isMatchViewer"]') : null;
+                    if (viewerCb && !viewerCb.checked) {
+                        viewerCb.checked = true;
                     }
                 }
-                const data = new URLSearchParams();
+                const data = new FormData();
                 data.append('action', 'update_team_player_role');
-                data.append('team_id', this.dataset.team);
-                data.append('player_id', this.dataset.player);
-                data.append('role', this.dataset.role);
-                data.append('value', this.checked ? '1' : '0');
+                data.append('team_id', checkbox.dataset.team);
+                data.append('player_id', checkbox.dataset.player);
+                data.append('role', checkbox.dataset.role);
+                data.append('value', checkbox.checked ? '1' : '0');
                 data.append('csrf_token', csrfToken);
                 data.append('hash', playerHash);
-                fetch('action.php', {
-                    method: 'POST',
-                    headers: {'X-Requested-With': 'XMLHttpRequest'},
-                    body: data
-                });
+                checkbox.disabled = true;
+                try {
+                    await postAction(data);
+                    showToast('Gespeichert.');
+                } catch (error) {
+                    checkbox.checked = !checkbox.checked;
+                    showToast(error.message, 'error');
+                } finally {
+                    checkbox.disabled = false;
+                }
             });
         });
     </script>
-    <footer style="text-align:center;padding:1rem;color:#aaa;font-size:0.75rem;">
-        <a href="help/" style="color:#aaa;text-decoration:none;" title="Hilfe"><i class="fa-solid fa-circle-question"></i> Hilfe</a>
-        &middot; Version 1.0.9
+    <footer class="page-footer">
+        <a href="help/"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Hilfe</a>
+        &middot; Version 1.1.0
     </footer>
 </body>
 </html>

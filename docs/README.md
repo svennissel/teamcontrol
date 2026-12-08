@@ -17,7 +17,9 @@ nachsehen, welches Dokument zuständig ist.
 Weitere Ordner:
 
 - [`images/`](./images/) – Screenshots für die `readme.md`
-- `public/help/index.html` – Hilfe für Endanwender (in der Anwendung verlinkt), eigene Screenshots unter `public/help/screenshots/`
+- `public/help/index.html` – Hilfe für Endanwender (in der Anwendung verlinkt): erst Spiele, Training, Abstimmen und
+  Fragen, danach getrennt der Teil „Für Trainer und Admins“. Screenshots unter `public/help/screenshots/` werden
+  mit `./dev.sh help-screenshots` erzeugt (siehe ENTWICKLUNG.md). Bei Änderungen an der Bedienung die Hilfe mitpflegen.
 
 ## Pflege
 

@@ -288,6 +288,7 @@ e2e_project() {
         chrome-mobile) echo "Mobile Chrome" ;;
         safari-mobile) echo "Mobile Safari" ;;
         installer) echo installer ;;
+        help) echo help ;;
         *) return 1 ;;
     esac
 }
@@ -325,6 +326,9 @@ e2e_run() {
             rm -f var/installer/public/config.php && chmod -R a+rwX var/installer/public
             ((${#files[@]})) || files=(-f docker-compose.yml)
             files+=(-f docker-compose.installer.yml)
+        elif [[ $browser == help ]]; then
+            ((${#files[@]})) || files=(-f docker-compose.yml)
+            files+=(-f docker-compose.help.yml)
         fi
         local -a project=(docker compose "${files[@]}" -p "teamcontrol-e2e-$id" --profile e2e)
         "${project[@]}" run --rm \
@@ -341,7 +345,7 @@ e2e_run() {
     local n count
     for b in "${browsers[@]}"; do
         count=$shards
-        [[ $b == installer ]] && count=1
+        [[ $b == installer || $b == help ]] && count=1
         for ((n = 1; n <= count; n++)); do
             if ((count == 1)); then jobs+=("$b $b 1 1"); else jobs+=("$b $b-$n $n $count"); fi
         done
@@ -452,6 +456,14 @@ act_check() {
 }
 act_check_all() { act_check "${E2E_ALL[@]}"; }
 
+# Screenshots der Hilfe (public/help/screenshots/) neu erzeugen: tests/e2e/help/screenshots.spec.ts in einer eigenen
+# E2E-Umgebung mit den Vorlagedaten aus tests/e2e/help/seed.sql (docker-compose.help.yml), als Smartphone in Chromium.
+act_help_screenshots() {
+    mkdir -p public/uploads   # Einhängepunkt für das Logo aus tests/e2e/help/uploads
+    e2e_run help -- "$@" || return 1
+    ok "Screenshots erneuert: public/help/screenshots/"
+}
+
 # --- Aktionen: Release & Pflege --------------------------------------------
 # Die Versionsnummer steht im Footer (public/includes/footer.php)
 FOOTER=public/includes/footer.php
@@ -459,6 +471,7 @@ current_version() { grep -oE 'Version [0-9]+\.[0-9]+\.[0-9]+' "$FOOTER" | head -
 set_version() { # set_version <x.y.z>
     [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { err "Version im Format x.y.z angeben."; return 1; }
     sed -i "s/Version [0-9]\+\.[0-9]\+\.[0-9]\+/Version $1/" "$FOOTER"
+    [[ $(current_version) == "$1" ]] || { err "Version konnte in $FOOTER nicht gesetzt werden."; return 1; }
     ok "Version in $FOOTER: $1"
 }
 # Warnt vor nicht committeten Änderungen; Rückgabe 1, wenn der Entwickler abbricht
@@ -495,6 +508,11 @@ act_publish() {
     local current version major minor patch
     current=$(current_version)
     info "Aktuelle Version: ${current:-unbekannt}"
+    # Erst alles abfragen und prüfen, die Version erst kurz vor dem Kopieren eintragen: so warnt
+    # confirm_clean_tree nicht über die eigene Versionsänderung, und bei Abbruch bleibt nichts geändert.
+    command -v rsync >/dev/null 2>&1 || { err "rsync wird benötigt (z. B. apt install rsync)."; return 1; }
+    confirm_clean_tree "auf den Server" || return 0
+    version=$current
     if confirm "Neue Versionsnummer vergeben?"; then
         version=
         if [[ -n $current ]]; then
@@ -502,13 +520,12 @@ act_publish() {
             version="$major.$minor.$((patch + 1))"
         fi
         ask "Neue Version" version "$version"
-        set_version "$version" || return 1
-    else
-        version=$current
+        [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { err "Version im Format x.y.z angeben."; return 1; }
     fi
-    confirm_clean_tree "auf den Server" || return 0
-    command -v rsync >/dev/null 2>&1 || { err "rsync wird benötigt (z. B. apt install rsync)."; return 1; }
     confirm "Version ${version:-unbekannt} nach $PUBLISH_HOST:$PUBLISH_PATH kopieren?" || return 0
+    if [[ -n $version && $version != "$current" ]]; then
+        set_version "$version" || return 1
+    fi
     run rsync -rltz --itemize-changes --chmod=D755,F644 \
         --exclude=/config.php --exclude=/config.php.bak --exclude=/uploads/ --exclude=.DS_Store \
         public/ "$PUBLISH_HOST:${PUBLISH_PATH%/}/" || return 1
@@ -518,7 +535,7 @@ act_publish() {
 # Font Awesome verkleinern: nur die in public/css/fontawesome.min.css genutzten Zeichen
 # (Download von jsDelivr, pyftsubset aus fonttools in einem Python-Container)
 FA_VERSION=7.2.0
-FA_UNICODES="U+F00C,U+F059,U+F328,U+F56F,U+F3C5,U+F304,U+F165,U+F164,U+F1F8,U+F0C0,U+002B,U+003F,U+0046"
+FA_UNICODES="U+F00C,U+F059,U+F328,U+F56F,U+F3C5,U+F304,U+F165,U+F164,U+F1F8,U+F2ED,U+F0C0,U+002B,U+003F,U+0046"
 act_fontawesome() {
     local base="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@$FA_VERSION/webfonts" tmp font rc=0
     tmp=$(mktemp -d) || return 1
@@ -586,6 +603,7 @@ MENU=(
     "e2e-all|E2E-Tests in allen vier Browsern und Installer gleichzeitig|act_e2e_all"
     "e2e-browser|E2E-Tests in ausgewählten Browsern|act_e2e_browser"
     "e2e-stop|E2E-Umgebungen abgebrochener Läufe entfernen|act_e2e_stop"
+    "help-screenshots|Screenshots der Hilfe erneuern (public/help/screenshots/)|act_help_screenshots"
     "coverage|Testabdeckung PHPUnit + E2E (≥ 80 % je Datei) → var/coverage/html/|act_coverage"
     "#Release & Pflege"
     "release|Release-Zip erstellen (teamcontrol_<version>.zip)|act_release"

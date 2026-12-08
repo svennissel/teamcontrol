@@ -23,14 +23,31 @@ export default defineConfig({
       size: { width: 1600, height: 900 }
     }
   },
-  // Der Installer-Test braucht eine eigene Umgebung ohne config.php (./dev.sh e2e-browser installer)
-  testIgnore: '**/installer/**',
+  // Der Installer-Test braucht eine eigene Umgebung ohne config.php (./dev.sh e2e-browser installer),
+  // die Screenshots der Hilfe eigene Testdaten (./dev.sh help-screenshots)
+  testIgnore: ['**/installer/**', '**/help/**'],
   projects: [
     {
       name: 'installer',
       testIgnore: [],
       testMatch: '**/installer/*.spec.ts',
       use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // Screenshots der Hilfe als Smartphone (Chromium mit Touch); 2-fache Auflösung für scharfe Bilder
+      name: 'help',
+      testIgnore: [],
+      testMatch: '**/help/*.spec.ts',
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 390, height: 760 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+        screenshot: 'off',
+        // Datums- und Zeitfelder im deutschen Format (richtet sich nach der Sprache des Browsers, nicht nach locale)
+        launchOptions: { args: ['--lang=de-DE'], env: { ...process.env, LANGUAGE: 'de', LANG: 'de_DE.UTF-8' } },
+      },
     },
     {
       name: 'chromium',

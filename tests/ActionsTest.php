@@ -18,6 +18,7 @@ class ActionsTest extends DatabaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $_SESSION = [];
         $this->ownTeam = $this->createTeamRow('Eigene Mannschaft');
         $this->foreignTeam = $this->createTeamRow('Fremde Mannschaft');
         $this->clubAdmin = $this->createPlayerRow('Vereinsadmin', true);
@@ -53,7 +54,7 @@ class ActionsTest extends DatabaseTestCase
     /** Führt eine Aktion als $player aus (Session wie nach dem Login, damit isClubAdmin() passt). */
     private function act(array $player, array $post, bool $ajax = false, array $files = [], string $uploadDir = '/tmp'): ?array
     {
-        $_SESSION = ['hash' => $player['hash']];
+        $_SESSION = ['hash' => $player['hash'], 'flash' => $_SESSION['flash'] ?? []];
         return handleAction($post, $files, $player, $ajax, $uploadDir);
     }
 
@@ -116,7 +117,7 @@ class ActionsTest extends DatabaseTestCase
     public function testVoteWithInvalidParameters()
     {
         $response = $this->act($this->member, ['action' => 'vote', 'event_type' => 'party', 'event_id' => 1, 'status' => 'yes'], true);
-        $this->assertSame(['success' => false, 'error' => 'Invalid parameters'], $response);
+        $this->assertSame(['success' => false, 'error' => 'Ungültige Angaben.'], $response);
         $this->assertSame(0, $this->countRows('SELECT COUNT(*) FROM attendance'));
     }
 
@@ -162,17 +163,43 @@ class ActionsTest extends DatabaseTestCase
         $this->assertSame(0, $this->countRows('SELECT COUNT(*) FROM matches'));
     }
 
-    public function testPreviewIcsMatches()
+    public function testPreviewIcsMatchesSkipsPastAndMarksExisting()
     {
-        $file = $this->writeIcsFile();
-        try {
-            $response = $this->act($this->clubAdmin, ['action' => 'preview_ics_matches', 'team_id' => $this->foreignTeam, 'ics_url' => 'file://' . $file]);
-        } finally {
-            unlink($file);
-        }
+        createMatch('2030-05-08', '18:00', null, 'C', false, '', $this->foreignTeam);
+        $ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20300401T180000\nSUMMARY:A - B\nEND:VEVENT\n"
+            . "BEGIN:VEVENT\nDTSTART:20300501T180000\nSUMMARY:A - B\nEND:VEVENT\n"
+            . "BEGIN:VEVENT\nDTSTART:20300508T180000\nSUMMARY:A - C\nEND:VEVENT\nEND:VCALENDAR\n";
+        $_SESSION = ['hash' => $this->clubAdmin['hash']];
+        $response = actionPreviewIcsMatches(['team_id' => $this->foreignTeam, 'ics_url' => 'https://example.org/plan.ics'],
+            $this->clubAdmin, fn() => $ics, '2030-04-15');
+
         $this->assertTrue($response['success']);
-        $this->assertCount(1, $response['matches']);
-        $this->assertSame('2030-05-01', $response['matches'][0]['match_date']);
+        $this->assertSame(['2030-05-01', '2030-05-08'], array_column($response['matches'], 'match_date'));
+        $this->assertSame([false, true], array_column($response['matches'], 'exists'));
+    }
+
+    public function testPreviewIcsMatchesReportsFetchErrors()
+    {
+        $_SESSION = ['hash' => $this->teamAdmin['hash']];
+        $response = actionPreviewIcsMatches(['team_id' => $this->ownTeam, 'ics_url' => 'x'], $this->teamAdmin,
+            fn() => throw new \RuntimeException('Fehler beim Laden'));
+        $this->assertSame(['success' => false, 'error' => 'Fehler beim Laden'], $response);
+    }
+
+    public function testImportIcsMatchesSkipsDeselectedPastAndExisting()
+    {
+        createMatch('2030-05-08', '18:00', null, 'Vorhanden', false, '', $this->ownTeam);
+        $_SESSION = ['hash' => $this->teamAdmin['hash']];
+        actionImportIcsMatches(['team_id' => $this->ownTeam, 'matches' => [
+            ['match_date' => '2030-04-01', 'start_time' => '18:00', 'opponent' => 'Vergangen'],
+            ['match_date' => '2030-05-01', 'start_time' => '18:00', 'opponent' => 'Abgewählt', 'import' => '0'],
+            ['match_date' => '2030-05-08', 'start_time' => '18:00', 'opponent' => 'vorhanden', 'import' => '1'],
+            ['match_date' => '2030-05-15', 'start_time' => '18:00', 'opponent' => 'Neu', 'import' => '1'],
+            'kaputt',
+        ]], $this->teamAdmin, '2030-04-15');
+
+        $this->assertSame(['Neu', 'Vorhanden'], self::$pdo->query('SELECT opponent FROM matches ORDER BY opponent')->fetchAll(\PDO::FETCH_COLUMN));
+        $this->assertSame([['type' => 'success', 'message' => '1 Spiel importiert. 1 bereits vorhanden, nicht erneut angelegt.']], takeFlashMessages());
     }
 
     public function testPreviewIcsMatchesForForeignTeam()
@@ -330,14 +357,35 @@ class ActionsTest extends DatabaseTestCase
         $image = tempnam(sys_get_temp_dir(), 'logo');
         imagepng(imagecreatetruecolor(60, 40), $image);
         try {
-            // move_uploaded_file verweigert Dateien, die nicht hochgeladen wurden: Logo-Name wird trotzdem vergeben
+            // move_uploaded_file verweigert Dateien, die nicht hochgeladen wurden: Mannschaft ohne Logo, mit Hinweis
             $this->act($this->clubAdmin, ['action' => 'add_team', 'name' => 'Mit Logo'], false,
                 ['logo' => ['error' => UPLOAD_ERR_OK, 'tmp_name' => $image]], $dir);
-            $this->assertNotEmpty(self::$pdo->query("SELECT logo FROM teams WHERE name = 'Mit Logo'")->fetchColumn());
+            $this->assertEmpty(self::$pdo->query("SELECT logo FROM teams WHERE name = 'Mit Logo'")->fetchColumn());
             $this->assertDirectoryExists($dir);
+            $this->assertFileExists($dir . '/.htaccess');
+            $this->assertStringContainsString('Logo konnte nicht übernommen werden', $_SESSION['flash'][0]['message']);
         } finally {
-            array_map('unlink', glob($dir . '/*') ?: []);
+            array_map('unlink', glob($dir . '/{,.}[!.]*', GLOB_BRACE) ?: []);
             @rmdir($dir);
+            @unlink($image);
+        }
+    }
+
+    public function testSaveTeamLogoRejectsNonImagesAndFailedMoves()
+    {
+        $dir = sys_get_temp_dir() . '/tc-logos-' . uniqid();
+        $text = tempnam(sys_get_temp_dir(), 'txt');
+        file_put_contents($text, '<?php echo 1;');
+        $image = tempnam(sys_get_temp_dir(), 'logo');
+        imagepng(imagecreatetruecolor(10, 10), $image);
+        try {
+            $this->assertSame('', saveTeamLogo($text, $dir, 'rename'));
+            $this->assertDirectoryDoesNotExist($dir);
+            $this->assertSame('', saveTeamLogo($image, $dir, fn() => false));
+        } finally {
+            array_map('unlink', glob($dir . '/{,.}[!.]*', GLOB_BRACE) ?: []);
+            @rmdir($dir);
+            @unlink($text);
             @unlink($image);
         }
     }
@@ -353,7 +401,7 @@ class ActionsTest extends DatabaseTestCase
             [$width, $height] = getimagesize($dir . '/' . $logo . '_30.webp');
             $this->assertSame([30, 20], [$width, $height]);
         } finally {
-            array_map('unlink', glob($dir . '/*') ?: []);
+            array_map('unlink', glob($dir . '/{,.}[!.]*', GLOB_BRACE) ?: []);
             rmdir($dir);
         }
     }
@@ -473,6 +521,122 @@ class ActionsTest extends DatabaseTestCase
         $this->assertNotFalse(getPlayer($this->member['id']));
         $this->act($this->clubAdmin, ['action' => 'delete_player', 'player_id' => $this->member['id']]);
         $this->assertFalse(getPlayer($this->member['id']));
+    }
+
+    // --- Rechte (Review 1.1.0) -----------------------------------------------
+
+    public function testVoteForForeignEventIsDenied()
+    {
+        $foreignMatch = $this->createMatchFor($this->foreignTeam);
+        $response = $this->act($this->member, ['action' => 'vote', 'event_type' => 'match', 'event_id' => $foreignMatch, 'status' => 'yes'], true);
+
+        $this->assertFalse($response['success']);
+        $this->assertArrayNotHasKey('attendance', $response); // keine fremden Teilnehmerlisten
+        $this->assertSame(0, $this->countRows('SELECT COUNT(*) FROM attendance'));
+    }
+
+    public function testVoteChecksOccurrenceDate()
+    {
+        $series = createWeeklyTrainings(1, '18:00', '2030-05-06', [$this->ownTeam]); // Montag
+        $base = ['action' => 'vote', 'event_type' => 'training', 'event_id' => $series, 'status' => 'yes'];
+
+        $this->assertFalse($this->act($this->member, $base + ['occurrence_date' => '2030-05-07'], true)['success']); // Dienstag
+        $this->assertFalse($this->act($this->member, $base + ['occurrence_date' => '07.05.2030'], true)['success']);
+        $this->assertFalse($this->act($this->member, $base, true)['success']); // Serie ohne Datum
+        $this->assertTrue($this->act($this->member, $base + ['occurrence_date' => '2030-05-13'], true)['success']);
+    }
+
+    public function testVoteWithoutAjaxShowsErrorOnFailure()
+    {
+        $this->act($this->member, ['action' => 'vote', 'event_type' => 'match', 'event_id' => 999, 'status' => 'yes']);
+        $this->assertSame('error', takeFlashMessages()[0]['type']);
+    }
+
+    public function testVoteForOpenTraining()
+    {
+        $open = createTraining('2030-05-01', '18:00', []);
+        $response = $this->act($this->member, ['action' => 'vote', 'event_type' => 'training', 'event_id' => $open, 'status' => 'yes'], true);
+        $this->assertTrue($response['success']);
+    }
+
+    public function testMemberGetsJsonErrorForAdminActionsViaAjax()
+    {
+        $this->assertSame(['success' => false, 'error' => NO_PERMISSION], $this->act($this->member, $this->matchPost(), true));
+    }
+
+    public function testTeamAdminEditKeepsForeignMembershipsAndClubAdminRole()
+    {
+        $other = $this->createPlayerRow('Anderer Vereinsadmin', true);
+        $this->join($this->ownTeam, $other['id']);
+        $this->join($this->foreignTeam, $other['id'], admin: true);
+        addVoterPermission($other['id'], $this->clubAdmin['id']); // Stellvertretung außerhalb der eigenen Mannschaft
+
+        $this->act($this->teamAdmin, ['action' => 'edit_player', 'player_id' => $other['id'], 'name' => 'Neu',
+            'team_admin' => [$this->ownTeam => '1', $this->foreignTeam => '1'], 'voter_permission_player_ids' => [$this->member['id']]]);
+
+        $player = getPlayer($other['id']);
+        $this->assertSame('Neu', $player['name']);
+        $this->assertEquals(1, $player['is_club_admin']);                // Rolle bleibt
+        $this->assertTrue(isTeamAdmin($this->foreignTeam, $other['id'])); // fremde Mannschaft unverändert
+        $this->assertSame(1, $this->countRows('SELECT COUNT(*) FROM team_players WHERE player_id = ? AND team_id = ? AND isTeamAdmin = 1', [$other['id'], $this->ownTeam]));
+        $this->assertEqualsCanonicalizing([$this->clubAdmin['id'], $this->member['id']], getVoterPermissions($other['id']));
+    }
+
+    public function testTeamAdminCannotEditPlayersOutsideOwnTeams()
+    {
+        $outsider = $this->createPlayerRow('Außenstehend');
+        $this->join($this->foreignTeam, $outsider['id']);
+        $this->act($this->teamAdmin, ['action' => 'edit_player', 'player_id' => $outsider['id'], 'name' => 'Geändert',
+            'team_training' => [$this->ownTeam => '1']]);
+
+        $this->assertSame('Außenstehend', getPlayer($outsider['id'])['name']);
+        $this->assertEquals([$this->foreignTeam], array_column(getPlayerTeams($outsider['id']), 'id'));
+    }
+
+    public function testTeamAdminCannotGrantVoterPermissionsForOutsiders()
+    {
+        $this->act($this->teamAdmin, ['action' => 'edit_player', 'player_id' => $this->teamAdmin['id'], 'name' => 'Mannschaftsadmin',
+            'team_admin' => [$this->ownTeam => '1'], 'voter_permission_player_ids' => [$this->clubAdmin['id'], $this->member['id']]]);
+        $this->assertEquals([$this->member['id']], getVoterPermissions($this->teamAdmin['id']));
+    }
+
+    public function testTeamAdminAddsPlayersOnlyToOwnTeams()
+    {
+        $this->act($this->teamAdmin, ['action' => 'add_player', 'name' => 'Neu',
+            'team_training' => [$this->ownTeam => '1', $this->foreignTeam => '1'], 'voter_permission_player_ids' => [$this->clubAdmin['id']]]);
+        $player = getPlayerByName('Neu');
+        $this->assertEquals([$this->ownTeam], array_column(getPlayerTeams($player['id']), 'id'));
+        $this->assertSame([], getVoterPermissions($player['id']));
+    }
+
+    public function testDuplicatePlayerNamesAreRejected()
+    {
+        $this->act($this->clubAdmin, ['action' => 'add_player', 'name' => ' mitglied ']);
+        $this->act($this->clubAdmin, ['action' => 'edit_player', 'player_id' => $this->teamAdmin['id'], 'name' => 'MITGLIED']);
+
+        $this->assertSame(1, $this->countRows("SELECT COUNT(*) FROM players WHERE LOWER(name) = 'mitglied'"));
+        $this->assertSame('Mannschaftsadmin', getPlayer($this->teamAdmin['id'])['name']);
+        $messages = takeFlashMessages();
+        $this->assertCount(2, $messages);
+        $this->assertStringContainsString('bereits einen Spieler', $messages[0]['message']);
+
+        // Eigener Name bleibt erlaubt
+        $this->act($this->clubAdmin, ['action' => 'edit_player', 'player_id' => $this->member['id'], 'name' => 'Mitglied']);
+        $this->assertSame('success', takeFlashMessages()[0]['type']);
+    }
+
+    public function testUpdateTeamPlayerRoleDeniedReturnsError()
+    {
+        $post = ['action' => 'update_team_player_role', 'team_id' => $this->foreignTeam, 'player_id' => $this->member['id'], 'role' => 'isTeamAdmin', 'value' => '1'];
+        $this->assertSame(['success' => false, 'error' => NO_PERMISSION], $this->act($this->teamAdmin, $post, true));
+    }
+
+    public function testFormActionsLeaveMessages()
+    {
+        $this->act($this->teamAdmin, $this->matchPost());
+        $this->act($this->teamAdmin, $this->matchPost(['team_id' => $this->foreignTeam]));
+        $this->act($this->teamAdmin, ['action' => 'delete_team', 'team_id' => $this->ownTeam]);
+        $this->assertSame(['success', 'error', 'error'], array_column(takeFlashMessages(), 'type'));
     }
 
     public function testUnknownActionIsIgnored()

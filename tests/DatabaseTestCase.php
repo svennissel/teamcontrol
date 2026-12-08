@@ -22,6 +22,9 @@ abstract class DatabaseTestCase extends TestCase
         $pdo->createFunction('VALUES', function($value) {
             return $value;
         }, 1);
+        // Termin-Abfragen (getMatches, getTrainings): Datum und Zeit als Text 'Y-m-d H:i:s' vergleichen
+        $pdo->createFunction('CONCAT', fn(...$parts) => implode('', $parts));
+        $pdo->createFunction('STR_TO_DATE', fn($value, $format) => $value, 2);
 
         self::$pdo = $pdo;
         
@@ -109,6 +112,10 @@ abstract class DatabaseTestCase extends TestCase
                 PRIMARY KEY (voter_id, player_id),
                 FOREIGN KEY (voter_id) REFERENCES players(id) ON DELETE CASCADE,
                 FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+            )",
+            "CREATE TABLE meta_info (
+                `key` VARCHAR(255) PRIMARY KEY,
+                `value` VARCHAR(255)
             )"
         ];
 

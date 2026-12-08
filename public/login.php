@@ -22,6 +22,7 @@ if (isset($_GET['hash']) || isset($_COOKIE['hash']) || isset($_SESSION['hash']))
 <html lang="de">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TeamControl - Login</title>
     <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
     <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
@@ -45,10 +46,14 @@ if (isset($_GET['hash']) || isset($_COOKIE['hash']) || isset($_SESSION['hash']))
     <div class="login-container">
         <h2>Anmelden</h2>
         <?php if ($error): ?>
-            <div class="error"><?php echo $error; ?></div>
+            <div class="error" role="alert"><?php echo $error; ?></div>
+            <p>Der Link ist unvollständig oder gehört zu keinem Spieler mehr. Frag deinen Trainer oder
+                Mannschaftsadmin nach deinem aktuellen persönlichen Link.</p>
         <?php else: ?>
-            <p>Bitte nutzen Sie Ihren persönlichen Login-Link.</p>
+            <p>Bitte nutze deinen persönlichen Login-Link. Du bekommst ihn von deinem Trainer oder
+                Mannschaftsadmin.</p>
         <?php endif; ?>
+        <p><a href="help/">Hilfe zu TeamControl</a></p>
     </div>
 
     <script>
