@@ -1,5 +1,6 @@
 <?php
 require_once './includes/auth.php';
+require_once './includes/assets.php';
 
 $error = '';
 $hash = '';
@@ -22,7 +23,7 @@ if (isset($_GET['hash']) || isset($_COOKIE['hash']) || isset($_SESSION['hash']))
 <head>
     <meta charset="UTF-8">
     <title>TeamControl - Login</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
     <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="shortcut icon" href="favicon.ico" />

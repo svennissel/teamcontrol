@@ -7,6 +7,7 @@ if (file_exists(__DIR__ . '/config.php')) {
 }
 
 require_once __DIR__ . '/includes/hash.php';
+require_once __DIR__ . '/includes/assets.php';
 
 $error = '';
 $success = false;
@@ -71,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <title>TeamControl - Installation</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
     <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="shortcut icon" href="favicon.ico" />

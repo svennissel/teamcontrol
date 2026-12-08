@@ -486,7 +486,8 @@ act_release() {
 }
 
 # Veröffentlicht public/ per rsync über SSH auf hb02.de. Fragt vorher, ob eine neue Versionsnummer vergeben werden
-# soll. config.php und uploads/ auf dem Server bleiben unangetastet; auf dem Server gelöschte Dateien werden nicht
+# soll. CSS, JS und Schriften werden mit Prüfwert in der URL eingebunden (assetUrl(), ./dev.sh fontawesome), damit
+# Browser nach einem Update nicht die alte Fassung aus dem Cache nehmen. config.php und uploads/ auf dem Server bleiben unangetastet; auf dem Server gelöschte Dateien werden nicht
 # entfernt (im Webverzeichnis können weitere Dateien liegen). Ziel änderbar über PUBLISH_HOST/PUBLISH_PATH in .env.
 PUBLISH_HOST=$(env_value PUBLISH_HOST hb02@hb02.de)
 PUBLISH_PATH=$(env_value PUBLISH_PATH /var/www/vhosts/hb02.de/httpdocs/)
@@ -536,7 +537,15 @@ act_fontawesome() {
                     --notdef-outline --recommended-glyphs --name-IDs="*" --name-legacy --name-languages="*" || exit 1
             done' "$FA_UNICODES" || rc=1
     rm -rf "$tmp"
-    ((rc == 0)) && ok "public/css/webfonts aktualisiert."
+    ((rc == 0)) || return 1
+    # Prüfwert der Schriften in die URLs im CSS (Cache-Busting wie assetUrl() in public/includes/assets.php)
+    local css=public/css/fontawesome.min.css hash
+    for font in fa-solid-900 fa-regular-400; do
+        hash=$(md5sum "public/css/webfonts/$font.woff2" | cut -c1-8)
+        sed -i -E "s#webfonts/$font\.woff2(\?v=[0-9a-f]+)?\"#webfonts/$font.woff2?v=$hash\"#" "$css"
+    done
+    grep -q 'woff2?v=' "$css" || { err "$css: Schrift-URLs nicht gefunden."; return 1; }
+    ok "public/css/webfonts und $css aktualisiert."
 }
 
 # --- Menü-Definition -------------------------------------------------------

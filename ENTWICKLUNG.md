@@ -163,3 +163,8 @@ lokal und auf dem Server sowie ein SSH-Zugang (am besten per Schlüssel). Ein an
 `public/css/fontawesome.min.css` enthält nur die genutzten Icons, die Schriften in `public/css/webfonts/` sind auf
 diese Zeichen verkleinert. Neues Icon: Codepoint in `FA_UNICODES` in `dev.sh` und die CSS-Regel ergänzen, dann
 `./dev.sh fontawesome`.
+Der Befehl trägt außerdem den Prüfwert der Schriften in deren URLs im CSS ein (`?v=…`).
+
+CSS und JS werden in den Seiten über `assetUrl()` (`public/includes/assets.php`) mit Prüfwert des Inhalts
+eingebunden. Neue Stylesheets oder Skripte ebenfalls so einbinden, sonst sehen Benutzer nach einem Update die alte
+Fassung aus dem Browser-Cache.

@@ -1,6 +1,7 @@
 <?php
 require_once './includes/auth.php';
 require_once './includes/functions.php';
+require_once './includes/assets.php';
 
 $error = '';
 $success = false;
@@ -96,7 +97,7 @@ $selectablePlayers = array_filter($teamPlayers, function($p) {
 <head>
     <meta charset="UTF-8">
     <title>TeamControl - Mannschaftsanmeldung</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
 <body>

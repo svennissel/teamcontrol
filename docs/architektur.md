@@ -27,7 +27,8 @@ teamcontrol/
 │   │   ├── header.php       HTML-Kopf, Navigation (printHeader)
 │   │   ├── footer.php       Gemeinsames JavaScript (Modals, Abstimmung, QR-Code, Filter), Versionsnummer
 │   │   ├── modal_functions.php  HTML der Dialoge (render…Modal)
-│   │   └── hash.php         createHash()
+│   │   ├── hash.php         createHash()
+│   │   └── assets.php       assetUrl(): CSS/JS-URL mit Prüfwert des Inhalts (Cache-Busting)
 │   ├── sql/schema.sql       Schema für Neuinstallationen
 │   ├── css/, js/, help/     Styles (inkl. verkleinertem Font Awesome), qrcode.min.js, Endanwender-Hilfe
 │   └── uploads/             Team-Logos (nicht in Git)
@@ -82,3 +83,5 @@ In Docker erzeugt `./dev.sh` eine Variante, die den Datenbankzugang aus Umgebung
 Produktiv: Apache mit PHP ≥ 8.5 (pdo_mysql, gd, openssl) und MySQL/MariaDB. Das Release-Zip
 (`./dev.sh release`) enthält den Inhalt von `public/` ohne `config.php` und Uploads; beim ersten Aufruf startet der
 Installer. `./dev.sh publish` kopiert `public/` (ebenfalls ohne `config.php` und Uploads) per rsync auf hb02.de.
+CSS, JS und die Font-Awesome-Schriften werden mit `?v=<Prüfwert>` eingebunden, damit Browser nach einem Update die neue
+Fassung laden statt der alten aus dem Cache.

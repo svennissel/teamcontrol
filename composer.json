@@ -19,7 +19,8 @@
         "files": [
             "public/includes/functions.php",
             "public/includes/db.php",
-            "public/includes/auth.php"
+            "public/includes/auth.php",
+            "public/includes/assets.php"
         ]
     },
     "autoload-dev": {

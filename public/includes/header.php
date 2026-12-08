@@ -6,6 +6,7 @@ if (!file_exists(__DIR__ . '/../config.php')) {
 
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/functions.php';
+require_once __DIR__ . '/assets.php';
 
 function printHeader($player, $playerTeams, $current_page) {
     $isClubAdmin = $player['is_club_admin'];
@@ -23,8 +24,8 @@ function printHeader($player, $playerTeams, $current_page) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TeamControl - <?php echo htmlspecialchars($title ?? 'Termine'); ?></title>
-    <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="css/fontawesome.min.css">
+    <link rel="stylesheet" href="<?= assetUrl('css/style.css') ?>">
+    <link rel="stylesheet" href="<?= assetUrl('css/fontawesome.min.css') ?>">
     <link rel="icon" type="image/png" href="favicon-96x96.png" sizes="96x96" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="shortcut icon" href="favicon.ico" />

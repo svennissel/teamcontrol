@@ -33,7 +33,7 @@
         </div>
     </div>
 
-    <script src="js/qrcode.min.js"></script>
+    <script src="<?= assetUrl('js/qrcode.min.js') ?>"></script>
     <script>
         const csrfToken = <?php echo json_encode(generateCsrfToken()); ?>;
         const playerHash = localStorage.getItem('playerHash') || '';
