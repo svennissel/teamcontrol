@@ -139,6 +139,9 @@ teilnehmen kann (Spiele mit „Spiele abstimmen“, Trainings seiner Mannschafte
   | Spiele importieren | Vereinsadmin, Mannschaftsadmin (für die eigenen Mannschaften) |
   | Konfiguration | nur Vereinsadmin |
 
+- Beim Scrollen verschwindet die Kopfzeile, die Reiter (samt Admin-Unterseiten, Plus-Knopf bzw. Auswahlliste auf
+  kleinen Displays) bleiben oben am Bildschirmrand stehen.
+
 - **Konfiguration** (für den ganzen Verein): Spiele nach Spielbeginn noch anzeigen (Stunden, Standard 6), Trainings
   nach Beginn noch anzeigen (Stunden, Standard 6), angezeigte Termine je wöchentlichem Training (Standard 10).
   Ungültige Werte werden mit Meldung abgelehnt, dann wird nichts gespeichert.

@@ -53,6 +53,7 @@ function printHeader($player, $playerTeams, $current_page) {
     </header>
 
     <main>
+        <div class="main-nav">
         <div class="tab-dropdown">
             <select class="tab-select" aria-label="Bereich wählen" onchange="window.location.href=this.value">
                 <option value="games.php" <?php echo $current_page === 'games' ? 'selected' : ''; ?>>Spiele</option>
@@ -85,6 +86,7 @@ function printHeader($player, $playerTeams, $current_page) {
             <?php printTabActions($current_page, $isClubAdmin, $adminPages); ?>
         </nav>
         <?php endif; ?>
+        </div>
 
         <div id="toastContainer" class="toast-container" role="status" aria-live="polite">
             <?php foreach (takeFlashMessages() as $flash): ?>
