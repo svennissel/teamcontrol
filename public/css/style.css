@@ -379,7 +379,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 @media (max-width: 20.5rem) {
     .vote-buttons, .vote-buttons form { gap: 0.4rem; }
     .vote-buttons button { min-width: 0; padding: 0 0.3rem; }
-    .btn-attendance { padding: 0 0.6rem; }
+    /* Teilnehmerliste-Knopf ist auch ein button in .vote-buttons: nicht mit den Abstimmknöpfen auf 0 schrumpfen */
+    .vote-buttons .btn-attendance { min-width: 1.9rem; padding: 0; }
     .event-date-inline, .time-tile { font-size: 0.85rem; }
     .time-tile .time { font-size: 0.85rem; }
 }

@@ -115,6 +115,27 @@ test.describe('Übergang zu kleineren Displays', () => {
     expect((await measure(page)).headerRows).toBe(1);
   });
 
+  test('Teilnehmerliste-Knopf bleibt neben den Abstimmknöpfen mindestens 1,9rem breit', async ({ page }) => {
+    await page.goto('login.php?hash=testHash');
+    for (const target of ['games.php', 'trainings.php']) {
+      for (const width of [375, 340, 330, 324, 320, 300, 280, 264]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(target);
+        const result = await page.evaluate(() => {
+          const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+          const buttons = [...document.querySelectorAll<HTMLElement>('.vote-buttons .btn-attendance')]
+            .filter(b => b.closest('.vote-buttons')!.querySelector('.vote-form'));
+          return { min: 1.9 * rem, count: buttons.length, widths: buttons.map(b => b.getBoundingClientRect().width) };
+        });
+        const at = `${target} bei ${width} px`;
+        expect(result.count, `${at}: Karten mit Abstimmknöpfen vorhanden`).toBeGreaterThan(0);
+        for (const w of result.widths) {
+          expect(w, `${at}: Teilnehmerliste-Knopf breit genug`).toBeGreaterThanOrEqual(result.min - 0.5);
+        }
+      }
+    }
+  });
+
   test('Kopier-Knopf hat ein gut erkennbares Symbol', async ({ page }) => {
     await page.goto('login.php?hash=playerHashGame');
     await page.goto('games.php');

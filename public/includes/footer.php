@@ -837,7 +837,7 @@
     </script>
     <footer class="page-footer">
         <a href="help/"><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Hilfe</a>
-        &middot; Version 1.1.0
+        &middot; Version 1.1.1
     </footer>
 </body>
 </html>
